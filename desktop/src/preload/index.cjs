@@ -15,6 +15,11 @@ const bridge = {
   removeProfile: (id) => ipcRenderer.invoke('desktop:profiles:remove', id),
   activateProfile: (id) => ipcRenderer.invoke('desktop:profiles:activate', id),
   openExternal: (url) => ipcRenderer.invoke('desktop:open-external', url),
+  windowControl: (command) => ipcRenderer.invoke('desktop:window-control', command),
+  setWindowLayout: (layout) => ipcRenderer.invoke('desktop:set-window-layout', layout),
+  ...(process.platform === 'darwin' && {
+    positionWindowButtons: (position) => ipcRenderer.invoke('desktop:position-window-buttons', position),
+  }),
   auth: {
     hydite: (input) => ipcRenderer.invoke('desktop:auth:hydite', input),
   },

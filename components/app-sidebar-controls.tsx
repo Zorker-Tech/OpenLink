@@ -9,7 +9,8 @@ import {
 } from '@/components/workspace-switcher'
 import type { OrganizationSummary } from '@/lib/organizations'
 import { useT } from '@/lib/i18n/client'
-import { useRef, useState, type Ref } from 'react'
+import { WorkspaceWindowLayout } from '@/components/ui/workspace-window-layout'
+import { useContext, useRef, useState, type Ref } from 'react'
 
 export function AppSidebarWorkspaceHeader({
   activeWorkspace,
@@ -27,13 +28,14 @@ export function AppSidebarWorkspaceHeader({
   personalWorkspace: PersonalWorkspaceSummary
 }) {
   const t = useT()
+  const windowSidebar = useContext(WorkspaceWindowLayout)?.sidebar
   return (
     <div className="flex h-9 items-center gap-1 px-1">
       <WorkspaceSwitcher activeWorkspace={activeWorkspace} onAddOrganization={onAddOrganization} organizations={organizations} personalWorkspace={personalWorkspace} />
       {onSearch && <button aria-label={t('搜索聊天')} className="flex size-9 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--app-hover)]" onClick={onSearch} type="button"><img alt="" className="app-control-icon" src="/openlink/navigation/search.svg" /></button>}
-      <button aria-label={t('收起侧边栏')} className="flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--app-surface)]" onClick={onToggle} type="button">
+      {!windowSidebar && <button aria-label={t('收起侧边栏')} className="flex size-8 shrink-0 items-center justify-center rounded-md hover:bg-[var(--app-surface)]" onClick={onToggle} type="button">
         <img alt="" className="app-control-icon" src="/openlink/navigation/sidebar.svg" />
-      </button>
+      </button>}
     </div>
   )
 }

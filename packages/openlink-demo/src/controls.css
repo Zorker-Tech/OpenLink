@@ -1,0 +1,56 @@
+.openlink-demo-control {
+  position: fixed;
+  z-index: 200;
+  right: 16px;
+  bottom: 64px;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.openlink-demo-ball {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-left: auto;
+  place-items: center;
+  border: 1px solid #a7dfc6;
+  border-radius: 50%;
+  background: #14251f;
+  color: #d1f8e1;
+  box-shadow: 0 5px 20px #081e1d36;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.openlink-demo-ball:hover { background: #244236; }
+.openlink-demo-panel {
+  width: min(358px, calc(100vw - 32px));
+  max-height: calc(100dvh - 132px);
+  overflow: auto;
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--background);
+  box-shadow: 0 12px 48px #081e1d29;
+  font-size: 13px;
+}
+.openlink-demo-panel header,
+.openlink-demo-panel footer { display: flex; align-items: flex-start; justify-content: space-between; padding: 13px 15px; }
+.openlink-demo-panel header { border-bottom: 1px solid var(--border); }
+.openlink-demo-panel header h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.openlink-demo-panel header p { margin: 3px 0 0; color: var(--muted-foreground); font-size: 11px; }
+.openlink-demo-panel button { border: 1px solid var(--border); border-radius: 7px; background: var(--background); color: inherit; cursor: pointer; padding: 5px 8px; }
+.openlink-demo-panel button:hover { background: var(--muted); }
+.openlink-demo-panel button[aria-current="step"] { background: #d6f4e3; border-color: #83bda4; color: #16382c; }
+.openlink-demo-panel button:disabled { opacity: .55; cursor: default; }
+.openlink-demo-panel .openlink-demo-dismiss { padding: 0 8px; font-size: 18px; line-height: 24px; }
+.openlink-demo-credentials { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 3px 8px; margin: 12px 15px; padding: 8px; background: var(--muted); border-radius: 7px; font-size: 11px; }
+.openlink-demo-credentials span { color: var(--muted-foreground); }
+.openlink-demo-credentials code { user-select: all; }
+.openlink-demo-steps { display: grid; gap: 12px; padding: 0 15px 13px; }
+.openlink-demo-steps h3 { margin: 0 0 6px; font-size: 11px; font-weight: 600; color: var(--muted-foreground); }
+.openlink-demo-steps section > div { display: flex; gap: 5px; flex-wrap: wrap; }
+.openlink-demo-panel footer { border-top: 1px solid var(--border); }
+.openlink-demo-panel footer button { width: 100%; }
+.openlink-demo-confirm { display: block; margin: 10px 15px; text-decoration: underline; }
+.openlink-demo-error { color: var(--destructive); padding: 0 15px 12px; }

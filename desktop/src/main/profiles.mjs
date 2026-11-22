@@ -6,6 +6,7 @@ export const DEFAULT_GATEWAY_PORT = 43126
 
 const PROFILE_STORE_VERSION = 1
 const KINDS = new Set(['cloud', 'remote'])
+const WINDOW_LAYOUTS = new Set(['standard', 'conversation'])
 
 export function parseProfileUrl(value) {
   if (typeof value !== 'string' || !value.trim()) {
@@ -50,17 +51,22 @@ export function validateProfile(input) {
 }
 
 function emptyStore() {
-  return { version: PROFILE_STORE_VERSION, activeProfileId: null, profiles: [] }
+  return { version: PROFILE_STORE_VERSION, activeProfileId: null, profiles: [], windowLayout: 'standard' }
 }
 
 export function createProfileStore({ filePath, defaultProfile = null }) {
   let store = emptyStore()
+  let pendingWrite = Promise.resolve()
 
-  async function persist() {
-    await mkdir(dirname(filePath), { recursive: true })
-    const temporary = `${filePath}.tmp-${process.pid}-${randomUUID()}`
-    await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 })
-    await rename(temporary, filePath)
+  function persist() {
+    const write = pendingWrite.then(async () => {
+      await mkdir(dirname(filePath), { recursive: true })
+      const temporary = `${filePath}.tmp-${process.pid}-${randomUUID()}`
+      await writeFile(temporary, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 })
+      await rename(temporary, filePath)
+    })
+    pendingWrite = write.catch(() => undefined)
+    return write
   }
 
   async function load() {
@@ -80,6 +86,7 @@ export function createProfileStore({ filePath, defaultProfile = null }) {
         version: PROFILE_STORE_VERSION,
         activeProfileId: typeof parsed.activeProfileId === 'string' ? parsed.activeProfileId : null,
         profiles,
+        windowLayout: WINDOW_LAYOUTS.has(parsed.windowLayout) ? parsed.windowLayout : 'standard',
       }
     } catch (error) {
       if (error?.code !== 'ENOENT') throw error
@@ -142,6 +149,19 @@ export function createProfileStore({ filePath, defaultProfile = null }) {
     return store.profiles.find((profile) => profile.id === id) ?? null
   }
 
+  async function setWindowLayout(layout) {
+    if (!WINDOW_LAYOUTS.has(layout)) throw new Error('Unknown window layout')
+    const previous = store.windowLayout
+    store.windowLayout = layout
+    try {
+      await persist()
+      return store.windowLayout
+    } catch (error) {
+      if (store.windowLayout === layout) store.windowLayout = previous
+      throw error
+    }
+  }
+
   return {
     filePath,
     load,
@@ -152,5 +172,7 @@ export function createProfileStore({ filePath, defaultProfile = null }) {
     upsert,
     remove,
     setActive,
+    windowLayout: () => store.windowLayout,
+    setWindowLayout,
   }
 }

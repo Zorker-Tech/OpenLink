@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from 'react'
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 
 import { AppWorkspace } from '@/components/app-workspace'
 import { AuthPage } from '@/components/auth-page'
@@ -19,19 +19,27 @@ import { SkillsWorkspace } from '@/components/settings/skills-workspace'
 import { OnboardingEntrance } from '@/app/app/onboarding/onboarding-entrance'
 import { OnboardingForm } from '@/app/app/onboarding/onboarding-form'
 import { useT } from '@/lib/i18n/client'
+import { getAiProvider } from '@/lib/ai-providers'
+import { getEmbeddingProvider } from '@/lib/embedding-providers'
 
-import { desktopBootstrap, type DesktopCapabilities } from './platform/api'
+import { desktopBootstrap, desktopDemoEnabled, type DesktopCapabilities } from './platform/api'
 import { desktopBridge } from './platform/desktop-bridge'
+import { Link } from './platform/link'
 import { exchangeHyditeSession, performHyditeLogin } from './platform/hydite'
 import { useDesktopRouter, type DesktopRoute, type DesktopRouteContext } from './router'
 
 type Json = Record<string, unknown>
 
+const DemoBotWorkspace = lazy(() => import('@/components/bot/bot-workspace').then(({ BotWorkspace }) => ({ default: BotWorkspace })))
+
 function props<T>(data: Json): T {
   return data as unknown as T
 }
 
-type SettingsShellProps = Omit<ComponentProps<typeof SettingsShell>, 'children'>
+type SettingsShellProps = {
+  activeWorkspace: { slug: string }
+  preferences: ComponentProps<typeof PreferencesForm>['initial']
+}
 
 function SettingsPage({
   shell,
@@ -40,7 +48,11 @@ function SettingsPage({
   shell: SettingsShellProps
   children: ReactNode
 }) {
-  return <SettingsShell {...shell}>{children}</SettingsShell>
+  return (
+    <SettingsShell closeHref={`/app/${encodeURIComponent(shell.activeWorkspace.slug)}`} initialTheme={shell.preferences.theme} modal={!desktopDemoEnabled()}>
+      {children}
+    </SettingsShell>
+  )
 }
 
 function OnboardingPage({ data }: { data: Json }) {
@@ -113,7 +125,14 @@ function DesktopAuthRoute({
   const bridge = useMemo(() => desktopBridge(), [])
   const hydite = capabilities.publicConfig.hydite
 
+  const demo = desktopDemoEnabled()
   const onPlatformLogin = useMemo(() => {
+    if (demo && capabilities.runtimeMode === 'cloud') return async ({ nextPath }: { nextPath: string }) => {
+      const response = await fetch('/api/desktop/v1/auth/hydite/exchange', { method: 'POST' })
+      if (!response.ok) throw new Error('Demo sign in failed')
+      router.replace(nextPath)
+      router.refresh()
+    }
     if (!hydite || !bridge) return undefined
     return async ({ nextPath }: { nextPath: string }) => {
       const tokens = await performHyditeLogin(hydite, bridge)
@@ -121,10 +140,11 @@ function DesktopAuthRoute({
       router.replace(nextPath)
       router.refresh()
     }
-  }, [bridge, hydite, router])
+  }, [bridge, capabilities.runtimeMode, demo, hydite, router])
 
   return (
     <AuthPage
+      confirmationPending={demo && mode === 'register' && new URLSearchParams(router.search).get('demo_confirmation') === '1'}
       localRuntime={capabilities.runtimeMode === 'local'}
       mode={mode}
       onPlatformLogin={onPlatformLogin}
@@ -170,6 +190,11 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
         desktopBootstrap(`workspace/${encodeURIComponent(params.workspaceName)}/projects`),
       render: (data) => <ProjectsWorkspace {...props<ComponentProps<typeof ProjectsWorkspace>>(data)} />,
     },
+    ...(desktopDemoEnabled() ? [{
+      pattern: '/app/:workspaceName/bots',
+      load: ({ params, search }) => desktopBootstrap(`workspace/${encodeURIComponent(params.workspaceName)}/bots`, search),
+      render: (data) => <Suspense fallback={<main aria-busy="true" />}><DemoBotWorkspace {...props<ComponentProps<typeof DemoBotWorkspace>>(data)} /></Suspense>,
+    } satisfies DesktopRoute] : []),
     {
       pattern: '/app/:workspaceName/knowledge/*',
       load: ({ params }) =>
@@ -189,8 +214,8 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
       pattern: '/:userId/chat/:sessionId/data',
       load: ({ params }) =>
         desktopBootstrap(`chat/${encodeURIComponent(params.userId)}/${encodeURIComponent(params.sessionId)}/data`),
-      render: (data) => (
-        <ProjectSupabasePanel {...props<ComponentProps<typeof ProjectSupabasePanel>>(data)} />
+      render: (data, { search }) => (
+        <ProjectSupabasePanel {...props<ComponentProps<typeof ProjectSupabasePanel>>(data)} embedded={desktopDemoEnabled() && search.get('embedded') === '1'} />
       ),
     },
     {
@@ -213,8 +238,9 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
               <PreferencesForm initial={payload.page.preferences} />
               {capabilities.runtimeMode === 'cloud' && (
                 <CloudConnectionsSettings
-                  locale={payload.shell.preferences.locale}
-                  loginEnabled={false}
+                  authorizationOrigin={desktopDemoEnabled() ? window.location.origin : undefined}
+                  locale={payload.page.preferences.locale}
+                  loginEnabled={desktopDemoEnabled()}
                 />
               )}
             </div>
@@ -275,7 +301,7 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
       pattern: '/settings/ai-providers/embeddings/:providerId',
       load: ({ params }) =>
         desktopBootstrap(`settings/embeddings/${encodeURIComponent(params.providerId)}`),
-      render: (data) => {
+      render: (data, { params }) => {
         const payload = data as {
           shell: SettingsShellProps
           page: {
@@ -285,20 +311,22 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
             provider: ComponentProps<typeof EmbeddingProviderConfigurationForm>['provider']
           }
         }
+        const provider = desktopDemoEnabled() ? getEmbeddingProvider(params.providerId) : payload.page.provider
+        if (!provider) return <DesktopNotFound />
         return (
           <SettingsPage shell={payload.shell}>
             <div className="flex size-full min-w-0">
               <div className="hidden h-full sm:block">
                 <ProviderNavigation
                   configurations={payload.page.configurations}
-                  currentProviderId={payload.page.provider.id}
+                  currentProviderId={provider.id}
                   embeddingConfigurations={payload.page.embeddingConfigurations}
                   mode="embedding"
                 />
               </div>
               <EmbeddingProviderConfigurationForm
                 configuration={payload.page.configuration}
-                provider={payload.page.provider}
+                provider={provider}
               />
             </div>
           </SettingsPage>
@@ -309,7 +337,7 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
       pattern: '/settings/ai-providers/:providerId',
       load: ({ params }) =>
         desktopBootstrap(`settings/providers/${encodeURIComponent(params.providerId)}`),
-      render: (data) => {
+      render: (data, { params }) => {
         const payload = data as {
           shell: SettingsShellProps
           page: {
@@ -320,20 +348,22 @@ export function createDesktopRoutes(capabilities: DesktopCapabilities): DesktopR
             provider: ComponentProps<typeof ProviderConfigurationForm>['provider']
           }
         }
+        const provider = desktopDemoEnabled() ? getAiProvider(params.providerId) : payload.page.provider
+        if (!provider) return <DesktopNotFound />
         return (
           <SettingsPage shell={payload.shell}>
             <div className="flex size-full min-w-0">
               <div className="hidden h-full sm:block">
                 <ProviderNavigation
                   configurations={payload.page.configurations}
-                  currentProviderId={payload.page.provider.id}
+                  currentProviderId={provider.id}
                   embeddingConfigurations={payload.page.embeddingConfigurations}
                 />
               </div>
               <ProviderConfigurationForm
                 configuration={payload.page.configuration}
                 models={payload.page.models}
-                provider={payload.page.provider}
+                provider={provider}
               />
             </div>
           </SettingsPage>
@@ -384,9 +414,9 @@ function DesktopNotFound() {
       <div className="max-w-md text-center">
         <h1 className="text-2xl font-semibold">404</h1>
         <p className="mt-2 text-sm text-muted-foreground">This page is not available.</p>
-        <a className="mt-6 inline-flex text-sm font-medium underline" href="/">
+        <Link className="mt-6 inline-flex text-sm font-medium underline" href="/">
           Home
-        </a>
+        </Link>
       </div>
     </main>
   )

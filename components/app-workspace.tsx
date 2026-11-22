@@ -292,7 +292,7 @@ export function Sidebar({
     <>
       <WorkspaceNavigation activePage={activeNavLabel} collapsed={collapsed} mobileOpen={mobileOpen} onCloseMobile={onCloseMobile} onHistory={() => setSearchOpen(true)} onToggle={onToggle} workspaceSlug={activeWorkspace.slug}
         footer={<AppSidebarAccountFooter compact avatarUrl={avatarUrl} email={email} nickname={nickname} onThemeChange={onThemeChange} themeMode={themeMode} />}>
-        <div className="flex shrink-0 flex-col gap-2 px-1.5 pt-2 pb-1">
+        <div className="flex shrink-0 flex-col gap-2 px-1.5 pt-2 pb-1" data-workspace-sidebar-toolbar>
           <AppSidebarWorkspaceHeader activeWorkspace={activeWorkspace} onAddOrganization={() => setOrganizationDialogOpen(true)} onSearch={() => setSearchOpen(true)} onToggle={onToggle} organizations={organizations} personalWorkspace={personalWorkspace} />
           <button className="flex h-[35px] w-full items-center gap-1.5 rounded-lg px-2.5 text-sm tracking-[-0.1504px] text-[var(--app-foreground)] hover:bg-[var(--app-hover)]" onClick={() => { onCloseMobile(); (onNewChat ?? (() => router.push(`/app/${activeWorkspace.slug}`)))() }} type="button">
             <span aria-hidden="true" className="relative size-5 shrink-0">
@@ -302,7 +302,7 @@ export function Sidebar({
             <span>{t('新建聊天')}</span>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-4 pb-3 [scrollbar-width:thin]">
+        <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pt-4 pb-3 [scrollbar-width:thin]" data-workspace-sidebar-scroll>
           {projects !== undefined && <section className="mb-5">
             <div className="flex h-[30px] items-start justify-between px-2 text-[13px] font-medium tracking-[-0.0762px] text-[var(--app-muted)]">
               <span>{t('项目')}</span>

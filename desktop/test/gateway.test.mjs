@@ -194,13 +194,15 @@ test('tunnels WebSocket upgrades', async () => {
       },
     })
     const timer = setTimeout(() => reject(new Error('WebSocket tunnel timed out')), 5_000)
-    request.on('upgrade', (_response, socket) => {
+    request.on('upgrade', (_response, socket, head) => {
       socket.setEncoding('utf8')
-      socket.once('data', (chunk) => {
+      const finish = (chunk) => {
         clearTimeout(timer)
         socket.destroy()
         resolve(String(chunk))
-      })
+      }
+      if (head.length > 0) finish(head)
+      else socket.once('data', finish)
     })
     request.on('error', reject)
     request.end()

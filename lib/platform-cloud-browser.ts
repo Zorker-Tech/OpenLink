@@ -20,7 +20,7 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 /** Browser-safe BFF client. No OAuth/model credentials are handled here. */
-export function createCloudConnectionsBrowser(fetchImpl: typeof fetch = globalThis.fetch) {
+export function createCloudConnectionsBrowser(fetchImpl: typeof fetch = globalThis.fetch, authorizationOrigin = 'https://auth.hydite.com') {
   async function request(path: string, method: string, signal?: AbortSignal) {
     try {
       if (signal?.aborted) throw new CloudBrowserError('CANCELLED')
@@ -84,7 +84,7 @@ export function createCloudConnectionsBrowser(fetchImpl: typeof fetch = globalTh
       const result = await request('/start', 'POST', signal)
       if (typeof result.authorizationUrl !== 'string' || result.authorizationUrl.length > 4096) throw new CloudBrowserError('INVALID_RESPONSE')
       const url = new URL(result.authorizationUrl)
-      if (url.origin !== 'https://auth.hydite.com' || url.username || url.password || url.hash) throw new CloudBrowserError('INVALID_RESPONSE')
+      if (url.origin !== authorizationOrigin || url.username || url.password || url.hash) throw new CloudBrowserError('INVALID_RESPONSE')
       return url.toString()
     },
     async disconnect(connectionId: string, signal?: AbortSignal) {

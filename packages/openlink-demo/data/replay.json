@@ -1,0 +1,155 @@
+{
+  "start": "login",
+  "steps": [
+    {
+      "id": "connect",
+      "label": "连接服务器",
+      "seed": "setup",
+      "nativeOnly": true,
+      "path": "/"
+    },
+    {
+      "id": "login",
+      "label": "登录",
+      "seed": "anonymous",
+      "path": "/login?next=%2Fapp"
+    },
+    {
+      "id": "login-error",
+      "label": "登录错误",
+      "seed": "anonymous",
+      "path": "/login?error=auth_callback"
+    },
+    {
+      "id": "register",
+      "label": "注册",
+      "seed": "anonymous",
+      "path": "/register?next=%2Fapp"
+    },
+    {
+      "id": "confirm",
+      "label": "等待邮件确认",
+      "seed": "confirmation",
+      "path": "/register?next=%2Fapp&demo_confirmation=1"
+    },
+    {
+      "id": "nickname",
+      "label": "个人空间",
+      "seed": "nickname",
+      "path": "/app/onboarding"
+    },
+    {
+      "id": "organization",
+      "label": "组织空间",
+      "seed": "organization",
+      "path": "/app/onboarding?step=organization"
+    },
+    {
+      "id": "cloud-login",
+      "label": "Cloud 登录",
+      "seed": "anonymous",
+      "mode": "cloud",
+      "path": "/login?next=%2Fapp"
+    },
+    {
+      "id": "cloud-connect",
+      "label": "Cloud 未连接",
+      "seed": "project",
+      "mode": "cloud",
+      "connection": "disconnected",
+      "path": "/app/onboarding?step=project"
+    },
+    {
+      "id": "cloud-project",
+      "label": "Cloud 项目选择",
+      "seed": "project",
+      "mode": "cloud",
+      "connection": "active",
+      "path": "/app/onboarding?step=project"
+    },
+    {
+      "id": "cloud-reauth",
+      "label": "Cloud 重新授权",
+      "seed": "project",
+      "mode": "cloud",
+      "connection": "reauth_required",
+      "path": "/app/onboarding?step=project"
+    },
+    {
+      "id": "cloud-error",
+      "label": "Cloud 加载错误",
+      "seed": "project",
+      "mode": "cloud",
+      "connection": "load_error",
+      "path": "/app/onboarding?step=project"
+    },
+    {
+      "id": "workspace",
+      "label": "工作区",
+      "seed": "ready",
+      "path": "/app/{workspace}"
+    },
+    {
+      "id": "projects",
+      "label": "项目",
+      "seed": "ready",
+      "path": "/app/{workspace}/projects"
+    },
+    {
+      "id": "knowledge",
+      "label": "知识库",
+      "seed": "ready",
+      "path": "/app/{workspace}/knowledge"
+    },
+    {
+      "id": "chat",
+      "label": "聊天与工作台",
+      "seed": "ready",
+      "path": "/{user}/chat/{chat}"
+    },
+    {
+      "id": "bots",
+      "label": "Bots 工作台",
+      "seed": "ready",
+      "path": "/app/{workspace}/bots"
+    },
+    {
+      "id": "data",
+      "label": "项目数据",
+      "seed": "ready",
+      "path": "/{user}/chat/{chat}/data"
+    },
+    {
+      "id": "settings",
+      "label": "常规设置",
+      "seed": "ready",
+      "path": "/settings"
+    },
+    {
+      "id": "providers",
+      "label": "模型供应商",
+      "seed": "ready",
+      "path": "/settings/ai-providers/openai"
+    },
+    {
+      "id": "embeddings",
+      "label": "嵌入模型",
+      "seed": "ready",
+      "path": "/settings/ai-providers/embeddings/openai"
+    },
+    {
+      "id": "skills",
+      "label": "技能",
+      "seed": "ready",
+      "path": "/settings/skills"
+    },
+    {
+      "id": "cloud-settings",
+      "label": "Cloud 连接设置",
+      "seed": "ready",
+      "mode": "cloud",
+      "connection": "active",
+      "path": "/settings"
+    }
+  ]
+}

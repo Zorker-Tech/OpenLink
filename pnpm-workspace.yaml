@@ -1,5 +1,6 @@
 packages:
   - packages/avatar
+  - packages/openlink-demo
   - packages/zorker-bot-demo
   - demo/zorker-bot-vite
 

@@ -1,0 +1,436 @@
+{
+  "version": 1,
+  "account": {
+    "id": "fcad1df1-ca03-4ae9-b683-5f63dc88b0c1",
+    "email": "mira@example.test",
+    "password": "atelier-demo",
+    "nickname": "Mira Chen",
+    "inviteCode": "ATELIER"
+  },
+  "createdAt": "2026-11-22T00:00:00.000Z",
+  "workspaces": {
+    "personal": {
+      "id": "ca5bad4a-6616-4e43-86a7-53fa65bbed83",
+      "name": "Mira’s Workspace",
+      "slug": "mira",
+      "scopeType": "personal",
+      "organizationId": null
+    },
+    "organization": {
+      "id": "cda666ae-0734-4265-9f24-c8542aed6ac6",
+      "name": "Atelier North",
+      "slug": "atelier-north",
+      "scopeType": "organization",
+      "organizationId": "aa139e13-2740-40d2-9fc0-0dd5de5e0aea"
+    }
+  },
+  "projectDefaults": {
+    "kind": "code",
+    "source_type": "blank",
+    "source_url": null,
+    "status": "active",
+    "runtime_status": "ready",
+    "runtime_phase": "ready",
+    "runtime_error": null,
+    "runtime_provisioning_attempts": 0,
+    "runtime_provisioning_next_attempt_at": null,
+    "runtime_provisioning_lease_expires_at": null,
+    "runtime_claimed": false,
+    "disk_mode": "thin",
+    "execution_mode": "local",
+    "default_agent": "codex",
+    "ssh_host": null,
+    "ssh_port": null,
+    "ssh_user": null,
+    "ssh_remote_root": null,
+    "ssh_known_hosts": null,
+    "ssh_private_key_hint": null
+  },
+  "projects": [
+    {
+      "id": "b844f95e-d213-49d5-b155-42b07e73f83b",
+      "name": "Draft",
+      "slug": "draft",
+      "description": "Personal experiments and early ideas.",
+      "is_default": true
+    },
+    {
+      "id": "585e4f57-ca89-42ae-8efd-311b444bf370",
+      "name": "Atlas Studio",
+      "slug": "atlas-studio",
+      "description": "A release workspace for the Atelier design system.",
+      "is_default": false
+    },
+    {
+      "id": "122c05ab-e19f-4c16-8508-89ec8dd81499",
+      "name": "Field Notes",
+      "slug": "field-notes",
+      "description": "Research and notes from the design team.",
+      "kind": "research",
+      "is_default": false
+    }
+  ],
+  "chats": [
+    {
+      "id": "f2021247-c107-4669-a631-47949b6b19f0",
+      "project": "atlas-studio",
+      "title": "Prepare the Atlas release",
+      "prompt": "Review the release checklist and summarize what’s ready."
+    },
+    {
+      "id": "91bde257-7f48-4bc0-9ea0-5c238486ff10",
+      "project": "draft",
+      "title": "Sketch a project brief",
+      "prompt": "Draft a concise brief for a community design workshop."
+    }
+  ],
+  "timeline": [
+    {
+      "type": "session.started"
+    },
+    {
+      "type": "message.user",
+      "messageId": "atlas-prompt",
+      "text": "Review the release checklist and summarize what’s ready."
+    },
+    {
+      "type": "tool.started",
+      "toolId": "read-checklist",
+      "name": "Read release checklist",
+      "input": {
+        "path": "docs/release.md"
+      }
+    },
+    {
+      "type": "tool.completed",
+      "toolId": "read-checklist",
+      "output": "Checklist: 3 complete, 1 pending."
+    },
+    {
+      "type": "message.completed",
+      "messageId": "atlas-response",
+      "text": "The Atlas release is ready for visual review.\n\n- **Complete**: navigation, project dashboard, and responsive layout.\n- **Pending**: capture the final release screenshots.\n\nOpen the preview to review the dashboard, or use the data tab to inspect the release records."
+    },
+    {
+      "type": "session.completed",
+      "durationMs": 1840
+    }
+  ],
+  "reply": [
+    "I’ve checked the Atlas workspace. ",
+    "The dashboard and release checklist are ready for review.\n\n",
+    "You can inspect the preview, source, and project data from the workspace tabs."
+  ],
+  "preferences": {
+    "theme": "system",
+    "locale": "zh-CN",
+    "chatPosition": "left",
+    "thinkingVisibility": "summary",
+    "customInstructions": ""
+  },
+  "models": [
+    {
+      "providerId": "openai",
+      "providerName": "OpenAI",
+      "modelId": "gpt-5",
+      "modelName": "GPT-5",
+      "name": "GPT-5",
+      "id": "gpt-5",
+      "enabled": true,
+      "supportsImageInput": true,
+      "logo": "openai",
+      "isDefault": true,
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 16000,
+      "cost": {
+        "input": 0,
+        "output": 0
+      },
+      "api": "openai-responses",
+      "baseUrl": "https://api.openai.com/v1"
+    }
+  ],
+  "providers": [
+    {
+      "providerId": "openai",
+      "enabled": true,
+      "defaultModelId": "gpt-5",
+      "enabledModelIds": [
+        "gpt-5"
+      ],
+      "baseUrl": "https://api.openai.com/v1",
+      "hasApiKey": true,
+      "apiKeyHint": "demo",
+      "customModels": [],
+      "isDefault": true,
+      "createdAt": "2026-11-22T00:00:00.000Z",
+      "updatedAt": "2026-11-22T00:00:00.000Z",
+      "modelParams": {}
+    }
+  ],
+  "embeddings": [
+    {
+      "providerId": "openai",
+      "enabled": true,
+      "modelId": "text-embedding-3-small",
+      "dimension": 1536,
+      "dimensions": 1536,
+      "baseUrl": "https://api.openai.com/v1",
+      "hasApiKey": true,
+      "apiKeyHint": "demo",
+      "isDefault": true,
+      "protocol": "openai",
+      "defaultModelId": "text-embedding-3-small",
+      "vectorDimension": 1536,
+      "createdAt": "2026-11-22T00:00:00.000Z",
+      "updatedAt": "2026-11-22T00:00:00.000Z"
+    }
+  ],
+  "skills": [
+    {
+      "id": "0ae22b32-149a-4dac-ac7e-99cafcdebf0d",
+      "name": "Release review",
+      "description": "Check release readiness and summarize open work.",
+      "instructions": "Read docs/release.md. List completed items and identify remaining work.",
+      "content": "Review the release checklist. Summarize completed and pending work.",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "content": "Review the release checklist. Summarize completed and pending work."
+        }
+      ],
+      "source": "user",
+      "enabled": true,
+      "slug": "release-review",
+      "entryPath": "SKILL.md",
+      "fileCount": 1
+    },
+    {
+      "id": "e00267ff-8a5e-4b17-80b6-ffc900105d61",
+      "name": "Design QA",
+      "description": "Review layouts, interactions, and keyboard navigation.",
+      "instructions": "Check the wide and narrow layouts, focus order, and empty states.",
+      "content": "Review layout, interactions, and keyboard navigation.",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "content": "Review layout, interactions, and keyboard navigation."
+        }
+      ],
+      "source": "user",
+      "enabled": true,
+      "slug": "design-qa",
+      "entryPath": "SKILL.md",
+      "fileCount": 1
+    }
+  ],
+  "knowledge": {
+    "collections": [
+      {
+        "id": "7094982a-5195-4cae-96ca-d713b2d5aacc",
+        "name": "Release handbook",
+        "slug": "release-handbook",
+        "description": "Working references for the Atlas team.",
+        "status": "active"
+      }
+    ],
+    "documents": [
+      {
+        "id": "c70841f4-0812-42ee-83e6-fe7a290856a6",
+        "collection_id": "7094982a-5195-4cae-96ca-d713b2d5aacc",
+        "title": "Atlas release checklist",
+        "source_type": "markdown",
+        "source_uri": null,
+        "mime_type": "text/markdown",
+        "source_content": "# Atlas release checklist\n\n- [x] Navigation\n- [x] Project dashboard\n- [x] Responsive layout\n- [ ] Visual QA screenshots",
+        "content_hash": "atlas-checklist",
+        "status": "ready",
+        "chunk_count": 1,
+        "embedding_provider": "openai",
+        "embedding_model": "text-embedding-3-small",
+        "metadata": {},
+        "last_error": null
+      }
+    ],
+    "backend": {
+      "id": "atlas-knowledge",
+      "mode": "standalone",
+      "status": "ready",
+      "endpoint": null,
+      "collection_name": "atlas",
+      "vector_dimension": 1536,
+      "chunk_count": 1,
+      "last_error": null
+    }
+  },
+  "cloud": {
+    "connection": {
+      "id": "22e9fe59-0f8a-4213-8870-a85dbafcd018",
+      "state": "active",
+      "label": "Atelier North",
+      "displayName": "Atelier North",
+      "provider": "hydite",
+      "issuer": "https://auth.hydite.com",
+      "subject": "Mira Chen · Atelier North"
+    },
+    "projects": [
+      {
+        "id": "b5e86d1e-7d40-435e-991e-6779bd2f6db4",
+        "name": "Atlas Studio",
+        "organizationId": "atelier-north"
+      },
+      {
+        "id": "242f5841-075a-40d2-b2ce-2023bf5bb4a2",
+        "name": "Atlas Sandbox",
+        "organizationId": "atelier-north"
+      }
+    ]
+  },
+  "preview": {
+    "targets": [
+      {
+        "id": "4YJxY1M0nM4aMq4Ti4Vf0QyL_IvDwcD7Qs57qyTNkXM",
+        "label": "Atlas dashboard",
+        "port": 5173,
+        "source": "sandbox"
+      }
+    ],
+    "browser": {
+      "title": "Atlas Dashboard",
+      "frameFile": "atlas-preview.jpg",
+      "width": 1280,
+      "height": 800
+    },
+    "desktop": {
+      "width": 960,
+      "height": 600,
+      "background": "#171d2c",
+      "panel": "#263248",
+      "accent": "#91d0bb",
+      "title": "Atlas Studio",
+      "frameFile": "atlas-desktop.bgrx.gz"
+    },
+    "code": {
+      "file": "docs/release.md",
+      "content": "# Atlas release checklist\n\n- [x] Navigation\n- [x] Project dashboard\n- [x] Responsive layout\n- [ ] Visual QA screenshots"
+    }
+  },
+  "database": {
+    "tables": [
+      {
+        "schema": "public",
+        "name": "projects",
+        "kind": "table"
+      },
+      {
+        "schema": "public",
+        "name": "releases",
+        "kind": "table"
+      }
+    ],
+    "database": {
+      "version": "PostgreSQL 17",
+      "size": "12 MB",
+      "connections": 3
+    },
+    "users": [
+      {
+        "id": "atlas-user",
+        "email": "mira@example.test",
+        "confirmed": true
+      }
+    ],
+    "buckets": [
+      {
+        "id": "release-assets",
+        "name": "release-assets",
+        "public": false
+      }
+    ],
+    "functions": [
+      {
+        "name": "release-webhook"
+      }
+    ],
+    "services": [
+      {
+        "name": "postgres",
+        "status": "healthy",
+        "running": true
+      },
+      {
+        "name": "realtime",
+        "status": "healthy",
+        "running": true
+      }
+    ],
+    "log": "Atlas database ready. Release records loaded.",
+    "csv": "table_schema,table_name\npublic,projects\npublic,releases"
+  },
+  "bots": [
+    {
+      "id": "91fc1ad1-ea75-4b31-94a7-b26d0406c1bc",
+      "name": "Atlas Guide",
+      "description": "Release readiness and visual review",
+      "instructions": "Help Mira review the Atelier release work.",
+      "avatarShape": "blob",
+      "avatarColor": "green",
+      "providerId": "openai",
+      "modelId": "gpt-5",
+      "transcript": [
+        {
+          "id": "atlas-bot-welcome",
+          "kind": "agent-message",
+          "content": "Atlas is ready for visual review. I can walk through the release checklist with you.",
+          "timestampMs": 1795305600000
+        }
+      ],
+      "routines": [
+        {
+          "id": "atlas-morning-review",
+          "name": "Release check-in",
+          "prompt": "Summarize the Atlas release checklist.",
+          "triggerDescription": "Daily at 09:00",
+          "schedule": "0 9 * * *",
+          "isEnabled": true,
+          "nextRunAt": null,
+          "lastRunAt": null
+        }
+      ],
+      "memories": [
+        {
+          "id": "atlas-memory",
+          "content": "Atlas Studio is the release workspace for Atelier North.",
+          "updatedAt": "2026-11-22T00:00:00.000Z",
+          "kind": "profile",
+          "createdAt": 1795305600000
+        }
+      ]
+    },
+    {
+      "id": "71531a47-42de-439f-aa8a-d9b908bc04bb",
+      "name": "Field Research",
+      "description": "Workshop notes and customer interviews",
+      "instructions": "Keep a concise record of research decisions.",
+      "avatarShape": "pebble",
+      "avatarColor": "violet",
+      "providerId": "openai",
+      "modelId": "gpt-5",
+      "transcript": [
+        {
+          "id": "field-bot-welcome",
+          "kind": "agent-message",
+          "content": "I’ve organized the first round of workshop notes. Ask me for a summary when you are ready.",
+          "timestampMs": 1795305600000
+        }
+      ],
+      "routines": [],
+      "memories": []
+    }
+  ]
+}

@@ -13,6 +13,8 @@
     "dev:local:e1": "node scripts/openlink.mjs --mode development --profile local -e1",
     "dev:cloud": "node --env-file=.env.cloud scripts/openlink.mjs --mode development --profile cloud",
     "desktop:dev": "npm --prefix desktop run dev",
+    "desktop:demo": "npm --prefix desktop run demo",
+    "demo:web": "npm --prefix desktop run demo:build && node packages/openlink-demo/src/web.mjs",
     "desktop:build": "npm --prefix desktop run build",
     "desktop:test": "npm --prefix desktop test",
     "desktop:typecheck": "node desktop/scripts/typecheck.mjs",

@@ -23,6 +23,10 @@ export interface DesktopCapabilities {
   publicConfig: DesktopPublicConfig
 }
 
+export function desktopDemoEnabled() {
+  return document.querySelector('meta[name="openlink-demo"]')?.getAttribute('content') === '1'
+}
+
 export class DesktopApiError extends Error {
   constructor(
     readonly status: number,

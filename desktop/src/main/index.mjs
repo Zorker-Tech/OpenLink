@@ -1,4 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { startGatewayWithFallback } from './gateway.mjs'
@@ -8,8 +10,9 @@ import {
   DEFAULT_GATEWAY_PORT,
 } from './profiles.mjs'
 
-const devRendererUrl = process.env.OPENLINK_DESKTOP_RENDERER_URL || null
-const rendererDir = join(app.getAppPath(), 'dist-renderer')
+const demoMode = process.argv.includes('--demo') || process.env.OPENLINK_DESKTOP_DEMO === '1'
+const devRendererUrl = demoMode ? null : process.env.OPENLINK_DESKTOP_RENDERER_URL || null
+const rendererDir = join(app.getAppPath(), demoMode ? 'out/demo-renderer' : 'dist-renderer')
 const preloadPath = join(app.getAppPath(), 'src/preload/index.cjs')
 
 // A first-run window has no active server yet. The gateway still needs a
@@ -20,7 +23,9 @@ const SETUP_UPSTREAM = 'http://127.0.0.1:9'
 
 // Test and portable installations can isolate the profile store, cookies, and
 // caches without touching the user's normal desktop data directory.
-if (process.env.OPENLINK_DESKTOP_USER_DATA) {
+if (demoMode) {
+  app.setPath('userData', mkdtempSync(join(tmpdir(), 'openlink-demo-')))
+} else if (process.env.OPENLINK_DESKTOP_USER_DATA) {
   app.setPath('userData', resolve(process.env.OPENLINK_DESKTOP_USER_DATA))
 }
 
@@ -29,6 +34,7 @@ let gateway = null
 let store = null
 let activeProfile = null
 let desktopAuth = null
+let demo = null
 let quitting = false
 // Destroying the old window during a profile switch briefly leaves zero
 // windows. Without this guard `window-all-closed` quits the app before the new
@@ -76,6 +82,9 @@ function installApplicationMenu() {
 }
 
 function defaultProfile() {
+  if (demoMode) {
+    return { id: 'demo', kind: 'remote', name: 'Demo', upstreamUrl: 'http://127.0.0.1:43128', gatewayPort: 43128 }
+  }
   if (process.env.OPENLINK_DESKTOP_URL) {
     return {
       id: 'remote-default',
@@ -109,7 +118,8 @@ async function startForProfile(profile) {
     rendererDir,
     upstreamUrl,
     profile: profile ?? SETUP_PROFILE,
-    port: profile?.gatewayPort || DEFAULT_GATEWAY_PORT,
+    port: demoMode ? 43128 : profile?.gatewayPort || DEFAULT_GATEWAY_PORT,
+    demo,
   })
 
   if (profile && profile.gatewayPort !== gateway.port) {
@@ -143,6 +153,10 @@ function createWindow(origin, profile) {
     show: false,
     backgroundColor: '#0b0b0c',
     title: 'OpenLink',
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 15 } }
+      : { frame: false }),
+    autoHideMenuBar: true,
     webPreferences: {
       preload: preloadPath,
       contextIsolation: true,
@@ -183,15 +197,17 @@ function createWindow(origin, profile) {
 
 function stateSnapshot() {
   const active = store?.active() ?? null
+  const demoSetup = demo?.isSetup() === true
   return {
-    profiles: store?.list() ?? [],
-    activeProfileId: active?.id ?? null,
+    profiles: demoSetup ? [] : store?.list() ?? [],
+    activeProfileId: demoSetup ? null : active?.id ?? null,
     gateway: gateway
-      ? { origin: gateway.origin, upstream: gateway.upstream, setup: !active }
+      ? { origin: gateway.origin, upstream: gateway.upstream, setup: demoSetup || !active }
       : devRendererUrl
         ? { origin: devRendererUrl, dev: true, setup: !active }
         : null,
     platform: process.platform,
+    windowLayout: store?.windowLayout() ?? 'standard',
     versions: {
       electron: process.versions.electron,
       chrome: process.versions.chrome,
@@ -219,6 +235,7 @@ async function relaunch(profile) {
       gateway = null
     }
     activeProfile = profile ?? null
+    if (demo) demo.setMode(profile?.kind === 'cloud' ? 'cloud' : 'local')
     const target = await startForProfile(activeProfile)
     createWindow(target.origin, activeProfile)
   } finally {
@@ -230,6 +247,34 @@ async function relaunch(profile) {
 
 function registerIpc() {
   ipcMain.handle('desktop:state', () => stateSnapshot())
+  ipcMain.handle('desktop:set-window-layout', (event, layout) => {
+    if (event.senderFrame !== event.sender.mainFrame) throw new Error('Window layout requires the main frame')
+    return store.setWindowLayout(layout)
+  })
+  ipcMain.handle('desktop:position-window-buttons', (event, position) => {
+    if (process.platform !== 'darwin' || event.senderFrame !== event.sender.mainFrame) return false
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || !Number.isFinite(position?.x) || !Number.isFinite(position?.y)) return false
+
+    const zoom = event.sender.getZoomFactor()
+    const x = Math.round(position.x * zoom)
+    const y = Math.round(position.y * zoom)
+    const [width, height] = window.getContentSize()
+    if (x < 0 || y < 0 || x + 54 > width || y + 12 > height) return false
+    window.setWindowButtonPosition({ x, y })
+    return true
+  })
+  ipcMain.handle('desktop:window-control', (event, command) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (!window || event.senderFrame !== event.sender.mainFrame) return false
+    if (command === 'minimize') window.minimize()
+    else if (command === 'maximize') {
+      if (window.isMaximized()) window.unmaximize()
+      else window.maximize()
+    } else if (command === 'close') window.close()
+    else return false
+    return true
+  })
 
   ipcMain.handle('desktop:profiles:list', () => store.list())
 
@@ -276,6 +321,10 @@ if (!hasLock) {
   })
 
   app.whenReady().then(async () => {
+    if (demoMode) {
+      const { createDemoRuntime } = await import('../../../packages/openlink-demo/src/server.mjs')
+      demo = createDemoRuntime({ native: true })
+    }
     desktopAuth = createDesktopAuth({
       openExternal: (url) => shell.openExternal(url),
     })
@@ -318,6 +367,7 @@ if (!hasLock) {
 
   app.on('before-quit', (event) => {
     desktopAuth?.cancel?.()
+    demo?.close()
     if (quitting || !gateway) return
     event.preventDefault()
     quitting = true

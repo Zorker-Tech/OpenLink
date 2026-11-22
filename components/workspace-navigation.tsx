@@ -1,11 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react'
 import Link from 'next/link'
 import { OpenLinkNavigationRail } from '@zorker/bot-demo/app'
 import { BotRailAvatar } from '@/components/bot/bot-rail-avatar'
 import { useT } from '@/lib/i18n/client'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { WorkspaceWindowLayout } from '@/components/ui/workspace-window-layout'
+import { useOpenLinkTheme } from '@/components/ui/theme-scope'
 
 const iconPath = '/openlink/navigation/'
 const SIDEBAR_MIN_WIDTH = 240
@@ -13,19 +15,22 @@ const DEFAULT_SIDEBAR_SIZING = { defaultWidth: 288, maxWidth: 420, storageKey: '
 type SidebarSizing = typeof DEFAULT_SIDEBAR_SIZING
 
 /** Shared outer app rail used by workspace and settings page shells. */
-export function WorkspaceNavigationRail({ activePage, botSidebar, botUnreadCount = 0, activeBotSessionId, footer, onCloseMobile, onHistory, onLeave, onPeek, sidebarWidth, workspaceSlug }: {
+export interface WorkspaceNavigationRailProps {
   activePage?: string
   botSidebar?: { expanded: boolean; toggle: () => void; ref: Ref<HTMLButtonElement> }
   botUnreadCount?: number
   activeBotSessionId?: string
   footer: ReactNode
   onCloseMobile: () => void
-  onHistory: () => void
+  onHistory?: () => void
   onLeave?: () => void
   onPeek?: () => void
   sidebarWidth: number
   workspaceSlug: string
-}) {
+  persistent?: boolean
+}
+
+export function WorkspaceNavigationRail({ activePage, botSidebar, botUnreadCount = 0, activeBotSessionId, footer, onCloseMobile, onHistory, onLeave, onPeek, persistent, sidebarWidth, workspaceSlug }: WorkspaceNavigationRailProps) {
   const t = useT()
   const railClass = 'workspace-rail-button'
   const botLabel = botUnreadCount > 0 ? `${t('Bot')} · ${botUnreadCount}` : t('Bot')
@@ -33,14 +38,24 @@ export function WorkspaceNavigationRail({ activePage, botSidebar, botUnreadCount
   return (
     <OpenLinkNavigationRail aria-label={t('工作区导航')} className="workspace-navigation-rail" footer={footer} style={{ '--workspace-sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
         <Link aria-current={!activePage || activePage === t('首页') ? 'page' : undefined} aria-label={t('首页')} className={railClass} href={`/app/${workspaceSlug}`} onMouseEnter={onPeek} onMouseLeave={onLeave} onClick={onCloseMobile} title={t('首页')}><img alt="" className="app-nav-icon" src={`${iconPath}home.svg`} /></Link>
-        {botSidebar ? (
+        {botSidebar && !persistent ? (
           <button aria-controls="workspace-chat-sidebar" aria-current="page" aria-expanded={botSidebar.expanded} aria-label={botLabel} className={`${railClass} relative`} onClick={botSidebar.toggle} ref={botSidebar.ref} title={t('Bot')} type="button">{botIcon}</button>
         ) : (
-          <Link aria-current={activePage === t('Bot') ? 'page' : undefined} aria-label={botLabel} className={`${railClass} relative`} href={`/app/${workspaceSlug}/bots`} onClick={onCloseMobile} title={t('Bot')}>{botIcon}</Link>
+          <Link aria-controls={botSidebar ? 'workspace-chat-sidebar' : undefined} aria-current={activePage === t('Bot') ? 'page' : undefined}
+            aria-expanded={botSidebar?.expanded} aria-label={botLabel} className={`${railClass} relative`} href={`/app/${workspaceSlug}/bots`}
+            onClick={(event) => {
+              if (!botSidebar || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return onCloseMobile()
+              event.preventDefault()
+              botSidebar.toggle()
+            }} onKeyDown={(event) => {
+              if (!botSidebar || event.key !== ' ') return
+              event.preventDefault()
+              botSidebar.toggle()
+            }} title={t('Bot')}>{botIcon}</Link>
         )}
         <button aria-label={t('库')} aria-disabled="true" className={railClass} title={t('库（即将推出）')} type="button"><img alt="" className="app-nav-icon" src={`${iconPath}library.svg`} /></button>
         <Link aria-current={activePage === t('项目') ? 'page' : undefined} aria-label={t('项目')} className={railClass} href={`/app/${workspaceSlug}/projects`} onClick={onCloseMobile} title={t('项目')}><img alt="" className="app-nav-icon" src={`${iconPath}projects.svg`} /></Link>
-        <button aria-label={t('搜索聊天')} className={railClass} onClick={onHistory} title={t('搜索聊天')} type="button"><img alt="" className="app-nav-icon" src={`${iconPath}history.svg`} /></button>
+        <button aria-label={t('搜索聊天')} className={railClass} disabled={!onHistory} onClick={onHistory} title={t('搜索聊天')} type="button"><img alt="" className="app-nav-icon" src={`${iconPath}history.svg`} /></button>
         <Link aria-current={activePage === t('知识库') ? 'page' : undefined} aria-label={t('知识库')} className={railClass} href={`/app/${workspaceSlug}/knowledge`} onClick={onCloseMobile} title={t('知识库')}><img alt="" className="app-nav-icon" src={`${iconPath}knowledge.svg`} /></Link>
         <DropdownMenu>
           <DropdownMenuTrigger render={<button aria-current={activePage === t('更多') ? 'page' : undefined} aria-label={t('更多')} className={railClass} title={t('更多')} type="button" />}><img alt="" className="app-nav-icon" src={`${iconPath}more.svg`} /></DropdownMenuTrigger>
@@ -72,6 +87,11 @@ export function WorkspaceNavigation({ activePage, botUnreadCount, activeBotSessi
 }) {
   const t = useT()
   const [previewOpen, setPreviewOpen] = useState(false)
+  const windowLayout = useContext(WorkspaceWindowLayout)
+  const windowSidebar = windowLayout?.sidebar
+  const setWindowNavigation = windowLayout?.setNavigation
+  const theme = useOpenLinkTheme()
+  const [railOwner] = useState(() => Symbol())
   const [desktop, setDesktop] = useState(false)
   const { defaultWidth, maxWidth, storageKey } = sidebarSizing
   const [sidebarWidth, setSidebarWidth] = useState(defaultWidth)
@@ -182,11 +202,23 @@ export function WorkspaceNavigation({ activePage, botUnreadCount, activeBotSessi
     return () => window.removeEventListener('keydown', handleKey)
   }, [desktop, mobileOpen, onCloseMobile, onToggle, previewOpen])
 
+  const rail: WorkspaceNavigationRailProps = {
+    activePage, activeBotSessionId, botUnreadCount, footer, onCloseMobile, onHistory,
+    onLeave: leave, onPeek: toggleSidebarFromBot ? undefined : peek, sidebarWidth, workspaceSlug,
+    botSidebar: toggleSidebarFromBot ? { expanded: visible, ref: windowSidebar ? null : trigger, toggle: onToggle } : undefined,
+  }
+  useLayoutEffect(() => {
+    setWindowNavigation?.(railOwner, {
+      rail, theme, sidebar: { collapsed, ref: trigger, toggle: () => { setPreviewOpen(false); onToggle() } },
+    })
+  })
+  useLayoutEffect(() => () => setWindowNavigation?.(railOwner, null), [railOwner, setWindowNavigation])
+
   return (
     <>
-      <WorkspaceNavigationRail activePage={activePage} activeBotSessionId={activeBotSessionId} botSidebar={toggleSidebarFromBot ? { expanded: visible, ref: trigger, toggle: onToggle } : undefined} botUnreadCount={botUnreadCount} footer={footer} onCloseMobile={onCloseMobile} onHistory={onHistory} onLeave={leave} onPeek={toggleSidebarFromBot ? undefined : peek} sidebarWidth={sidebarWidth} workspaceSlug={workspaceSlug} />
+      {!setWindowNavigation && <WorkspaceNavigationRail {...rail} />}
       <div className="workspace-sidebar-slot" data-collapsed={collapsed} data-resizing={isResizing} style={{ '--workspace-sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
-        {collapsed && !toggleSidebarFromBot && <button aria-controls="workspace-chat-sidebar" aria-expanded={previewOpen} aria-label={t('展开侧边栏')} className="workspace-sidebar-trigger" onClick={() => { setPreviewOpen(false); onToggle() }} onMouseEnter={peek} onMouseLeave={leave} ref={trigger} title={t('展开侧边栏')} type="button"><img alt="" className="app-control-icon" src={`${iconPath}sidebar.svg`} /></button>}
+        {collapsed && !toggleSidebarFromBot && !windowSidebar && <button aria-controls="workspace-chat-sidebar" aria-expanded={previewOpen} aria-label={t('展开侧边栏')} className="workspace-sidebar-trigger" onClick={() => { setPreviewOpen(false); onToggle() }} onMouseEnter={peek} onMouseLeave={leave} ref={trigger} title={t('展开侧边栏')} type="button"><img alt="" className="app-control-icon" src={`${iconPath}sidebar.svg`} /></button>}
         {mobileOpen && <button aria-label={t('关闭侧边栏')} className="fixed inset-0 z-30 bg-[var(--app-overlay)] md:hidden" onClick={onCloseMobile} type="button" />}
         <aside aria-label={t('聊天历史')} aria-modal={!desktop && mobileOpen ? true : undefined} role={!desktop && mobileOpen ? 'dialog' : undefined} className="workspace-chat-sidebar" data-collapsed={collapsed} data-mobile-open={mobileOpen} data-preview={previewOpen && collapsed} id="workspace-chat-sidebar" inert={!visible} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) leave() }} onFocus={clearLeave} onKeyDown={(event) => {
           if (desktop || !mobileOpen || event.key !== 'Tab') return

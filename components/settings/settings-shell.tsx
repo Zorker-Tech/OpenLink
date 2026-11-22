@@ -15,11 +15,12 @@ const settingsSections = [
   { href: '/settings/skills', label: 'Skills', icon: Zap },
 ] as const
 
-export function SettingsShell({ children, closeHref, intercepted = false, initialTheme }: {
+export function SettingsShell({ children, closeHref, intercepted = false, initialTheme, modal = true }: {
   children: ReactNode
   closeHref: string
   intercepted?: boolean
   initialTheme: UserPreferences['theme']
+  modal?: boolean
 }) {
   const t = useT()
   const pathname = usePathname()
@@ -53,8 +54,8 @@ export function SettingsShell({ children, closeHref, intercepted = false, initia
   const onEmbeddings = pathname.startsWith('/settings/ai-providers/embeddings')
   return (
     <OpenLinkThemeProvider theme={theme}>
-      <Dialog open onOpenChange={(open) => {
-        if (open) return
+      <Dialog modal={modal} open onOpenChange={(open, details) => {
+        if (open || (!modal && details.reason === 'outside-press')) return
         if (intercepted) router.back()
         else router.replace(closeHref)
       }}>

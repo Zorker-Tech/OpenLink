@@ -29,7 +29,7 @@ child.once('close', (code) => {
     .split(/\r?\n/)
     .filter((line) => /error TS\d+/.test(line))
   const owned = diagnostics.filter((line) =>
-    /^(?:src\/renderer\/|\.\.\/lib\/desktop-api\/|\.\.\/app\/api\/desktop\/)/.test(line),
+    /^(?:desktop\/src\/renderer\/|lib\/desktop-api\/|app\/api\/desktop\/)/.test(line),
   )
   const legacy = diagnostics.filter((line) => !owned.includes(line))
 

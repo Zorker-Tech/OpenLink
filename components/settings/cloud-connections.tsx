@@ -7,9 +7,9 @@ import { useT } from '@/lib/i18n/client'
 import type { Locale } from '@/lib/i18n/locales'
 import { CloudBrowserError, createCloudConnectionsBrowser, type CloudConnectionSummary } from '@/lib/platform-cloud-browser'
 
-export function CloudConnectionsSettings({ loginEnabled }: { loginEnabled: boolean; locale: Locale }) {
+export function CloudConnectionsSettings({ loginEnabled, authorizationOrigin }: { loginEnabled: boolean; locale: Locale; authorizationOrigin?: string }) {
   const t = useT()
-  const api = useMemo(() => createCloudConnectionsBrowser(), [])
+  const api = useMemo(() => createCloudConnectionsBrowser(undefined, authorizationOrigin), [authorizationOrigin])
   const [rows, setRows] = useState<CloudConnectionSummary[]>([])
   const [verified, setVerified] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)

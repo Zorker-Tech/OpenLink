@@ -1,3 +1,5 @@
+import type { DesktopWindowLayoutMode } from '@/components/ui/workspace-window-layout'
+
 export type DesktopProfileKind = 'cloud' | 'remote'
 
 export interface DesktopProfile {
@@ -13,6 +15,7 @@ export interface DesktopState {
   activeProfileId: string | null
   gateway: { origin: string; upstream?: string | null; setup?: boolean; dev?: boolean } | null
   platform: string
+  windowLayout?: DesktopWindowLayoutMode
   versions: { electron: string; chrome: string; node: string }
 }
 
@@ -24,6 +27,9 @@ export interface DesktopBridge {
   removeProfile(id: string): Promise<boolean>
   activateProfile(id: string): Promise<DesktopState>
   openExternal(url: string): Promise<boolean>
+  windowControl(command: 'minimize' | 'maximize' | 'close'): Promise<boolean>
+  setWindowLayout(mode: DesktopWindowLayoutMode): Promise<DesktopWindowLayoutMode>
+  positionWindowButtons?(position: { x: number; y: number }): Promise<boolean>
   auth: {
     hydite(input: {
       authorizationUrl: string

@@ -69,6 +69,7 @@ export default defineConfig({
       plugins: [tailwindcss()],
     },
   },
+  worker: { format: 'es' },
   define: {
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV || 'production'),
     'process.env.NEXT_PUBLIC_ZORKER_APP_URL': JSON.stringify(process.env.NEXT_PUBLIC_ZORKER_APP_URL || ''),

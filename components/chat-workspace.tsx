@@ -49,10 +49,11 @@ import { ChatTimeline, type ActiveFlowStatus } from '@/components/chat-timeline'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable'
 import { OpenLinkThemeProvider, useDisplayModeSync } from '@/components/ui/theme-scope'
+import { WorkspaceWindowLayout } from '@/components/ui/workspace-window-layout'
 import type { ActiveWorkspaceSummary, PersonalWorkspaceSummary } from '@/components/workspace-switcher'
 import { isOpenLinkAgentEvent, type AgentPromptAttachment, type AgentPromptInstructionAttachment, type AgentPromptReferenceAttachment, type AgentPromptTextAttachment, type OpenLinkAgentEvent } from '@/lib/agent-runtime/events'
 import { serializePromptAttachments } from '@/lib/agent-runtime/serialize-prompt-attachments.client'
-import { useT } from '@/lib/i18n/client'
+import { useLocale, useT } from '@/lib/i18n/client'
 import type { Translator } from '@/lib/i18n/messages'
 import { createPastedTextAttachment, insertRestoredPastedText, PASTED_TEXT_ATTACHMENT_MAX_COUNT, pastedTextByteLength, shouldAttachPastedText } from '@/lib/agent-runtime/pasted-text'
 import { recoverInterruptedInitialEvents } from '@/lib/agent-runtime/stream-integrity'
@@ -82,6 +83,7 @@ import {
   Monitor,
   MoreHorizontal,
   PanelLeft,
+  PanelRight,
   Plus,
   Send,
   Square,
@@ -89,7 +91,8 @@ import {
   X,
 } from 'lucide-react'
 import type { PanelImperativeHandle } from 'react-resizable-panels'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 const CONTROL_ACTIONS_ALLOWED_DURING_TURN = new Set(['interrupt', 'pause', 'steer'])
 const HIDDEN_USER_COMMANDS = new Set(['skills', 'mcp', 'permissions'])
@@ -470,6 +473,8 @@ function ChatTopbar({
   onReorderWorkspaceTabs,
   openTabs,
   showWorkspaceLauncher = false,
+  inWindow = false,
+  workbench,
 }: {
   collapsed: boolean
   chatCollapsed: boolean
@@ -490,6 +495,8 @@ function ChatTopbar({
   onReorderWorkspaceTabs: (source: WorkspaceTabId, target: WorkspaceTabId, after: boolean) => void
   openTabs: WorkspaceTabId[]
   showWorkspaceLauncher?: boolean
+  inWindow?: boolean
+  workbench?: { visible: boolean; toggle: () => void }
 }) {
   const [editingTitle, setEditingTitle] = useState(false)
   const [titleDraft, setTitleDraft] = useState(sessionTitle)
@@ -499,6 +506,11 @@ function ChatTopbar({
   const titleInputRef = useRef<HTMLInputElement | null>(null)
   const titleMeasureRef = useRef<HTMLSpanElement | null>(null)
   const t = useT()
+  const chinese = useLocale().startsWith('zh')
+  const workbenchLabel = workbench?.visible
+    ? (chinese ? '隐藏工作台' : 'Hide workbench')
+    : (chinese ? '显示工作台' : 'Show workbench')
+  const workbenchToggle = workbench && <ToolbarButton aria-pressed={workbench.visible} label={workbenchLabel} title={workbenchLabel} onClick={workbench.toggle}><PanelRight aria-hidden className="size-4" /></ToolbarButton>
 
   // The title slot animates between the natural text width and the editor
   // width. Flex sizing lets long titles yield space to nearby controls while
@@ -563,10 +575,10 @@ function ChatTopbar({
         style={{ pointerEvents: chatCollapsed ? 'none' : 'auto' }}
         transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
       >
-        <button aria-label={t('打开侧边栏')} className="flex size-8 items-center justify-center rounded-md text-[var(--app-muted)] hover:bg-[var(--app-active)] md:hidden" onClick={onOpenSidebar} type="button">
+        {!inWindow && <button aria-label={t('打开侧边栏')} className="flex size-8 items-center justify-center rounded-md text-[var(--app-muted)] hover:bg-[var(--app-active)] md:hidden" onClick={onOpenSidebar} type="button">
           <PanelLeft className="size-4" />
-        </button>
-        {collapsed && <span aria-hidden="true" className="hidden w-11 shrink-0 md:block" />}
+        </button>}
+        {collapsed && !inWindow && <span aria-hidden="true" className="hidden w-11 shrink-0 md:block" />}
         {context && (() => {
           const contextUsage = {
             ...context.usage,
@@ -672,14 +684,14 @@ function ChatTopbar({
             )}
           </motion.div>
         </div>
-        {showWorkspaceLauncher && <div className="ml-auto"><WorkspaceTabLauncher onSelect={onSelectWorkspaceTab} /></div>}
+        {showWorkspaceLauncher && <div className="ml-auto flex items-center gap-1"><WorkspaceTabLauncher onSelect={onSelectWorkspaceTab} />{workbenchToggle}</div>}
       </motion.div>
       )}
 
       {side === 'workspace' && (
         <div className="flex min-w-0 flex-1 items-center" data-header-region="workspace-tabs">
         <div className="relative top-[1.5px] flex size-full min-w-0 items-center gap-1 px-2.5">
-          {chatCollapsed && collapsed && <span aria-hidden="true" className="w-11 shrink-0" />}
+          {chatCollapsed && collapsed && !inWindow && <span aria-hidden="true" className="w-11 shrink-0" />}
           <ToolbarButton aria-pressed={chatCollapsed} className={chatCollapsed ? 'bg-[var(--app-active)] text-[var(--app-foreground)]' : ''} label={t('评论')} onClick={onToggleChat}><MessageCircle className="size-4" /></ToolbarButton>
           <WorkspaceTabs activeTab={activeTab} onClose={onCloseWorkspaceTab} onReorder={onReorderWorkspaceTabs} onSelect={onSelectWorkspaceTab} openTabs={openTabs} />
           <WorkspaceTabLauncher onSelect={onSelectWorkspaceTab} />
@@ -688,10 +700,11 @@ function ChatTopbar({
       </div>
       )}
       {side === 'workspace' && (
-      <div className="relative top-[1.5px] flex w-[160px] shrink-0 items-center gap-1 pr-2.5">
+      <div className={`relative top-[1.5px] flex ${workbench ? 'w-[190px]' : 'w-[160px]'} shrink-0 items-center gap-1 pr-2.5`}>
         <ToolbarButton className="border border-[var(--app-control-border)] bg-[var(--app-surface)]" label={t("更多")}><MoreHorizontal className="size-4" /></ToolbarButton>
         <ToolbarButton className="border border-[var(--app-control-border)] bg-[var(--app-surface)]" label={t("分享")}><Share2 className="size-4" /></ToolbarButton>
         <button className={`relative flex h-7 w-[82px] items-center justify-center gap-2 rounded-md border border-[var(--app-submit-background)] px-2 text-[13px] font-medium tracking-[-0.1px] after:absolute after:-right-1 after:-top-1 after:size-3 after:rounded-full after:border-[1.5px] after:border-[var(--app-background)] after:bg-[var(--app-brand)] hover:opacity-90 ${theme('action')}`} type="button"><Globe2 className="size-4 shrink-0" />{t('发布')}</button>
+        {workbenchToggle}
       </div>
       )}
     </header>
@@ -1420,6 +1433,10 @@ export function ChatWorkspace({
 }: ChatWorkspaceProps) {
   const router = useRouter()
   const t = useT()
+  const windowLayout = useContext(WorkspaceWindowLayout)
+  const windowChat = windowLayout?.chat
+  const conversation = windowLayout?.mode === 'conversation'
+  const [focusWorkbenchOpen, setFocusWorkbenchOpen] = useState(false)
   const { state: persistedUi, update: updatePersistedUi, ready: uiReady } = useSessionUiState(sessionId)
   const updateComposerDraft = useCallback((draft: string) => updatePersistedUi({ composerDraft: draft }), [updatePersistedUi])
   const uiStateAppliedRef = useRef(false)
@@ -1482,6 +1499,7 @@ export function ChatWorkspace({
   const panelMotionTimerRef = useRef<number | null>(null)
   const activeWorkspaceTabId = activeWorkspaceTab(workspaceView, browserState.surface)
   const workspaceTabsOpen = openWorkspaceTabs.length > 0
+  const workbenchHidden = conversation && workspaceTabsOpen && !focusWorkbenchOpen
   const pendingConfirmations = useMemo(() => pendingConfirmationRequests(agentEvents), [agentEvents])
 
   const startPanelMotion = useCallback((contentWidth: number) => {
@@ -1511,6 +1529,7 @@ export function ChatWorkspace({
 
   const selectWorkspaceTab = useCallback((tab: WorkspaceTabId) => {
     if (tab === 'realtime' && browserState.surface === 'native-preview' && !confirmPendingPreviewChanges()) return
+    if (conversation) setFocusWorkbenchOpen(true)
     setOpenWorkspaceTabs((current) => current.includes(tab) ? current : [...current, tab])
     if (tab === 'preview') {
       const targetId = workspacePreviewState.targetIds[previewProjectId]
@@ -1526,7 +1545,7 @@ export function ChatWorkspace({
     } else {
       setWorkspaceView('desktop')
     }
-  }, [browserState.surface, confirmPendingPreviewChanges, previewProjectId, workspacePreviewState.targetIds, workspacePreviewState.viewportModes])
+  }, [browserState.surface, confirmPendingPreviewChanges, conversation, previewProjectId, workspacePreviewState.targetIds, workspacePreviewState.viewportModes])
 
   const selectPreviewProject = useCallback((nextProjectId: string) => {
     if (!previewProjects.some((project) => project.id === nextProjectId)) return
@@ -2226,13 +2245,13 @@ export function ChatWorkspace({
     void fetch(`/api/chat/${encodeURIComponent(sessionId)}/title`, { method: 'POST' })
       .then(async (response) => response.ok ? response.json() as Promise<{ title?: string | null }> : null)
       .then((result) => {
-        if (!disposed && !manualTitleRef.current && result?.title) {
+        if (!disposed && !manualTitleRef.current && result?.title && result.title !== currentSessionTitle) {
           setCurrentSessionTitle(result.title)
           router.refresh()
         }
       }).catch(() => undefined)
     return () => { disposed = true }
-  }, [agentEvents, agentStreamStatus, composerResources.agent, router, sessionId])
+  }, [agentEvents, agentStreamStatus, composerResources.agent, currentSessionTitle, router, sessionId])
 
   const [deletingSession, setDeletingSession] = useState(false)
 
@@ -2352,10 +2371,20 @@ export function ChatWorkspace({
     renameRequestVersion,
     sessionTitle: currentSessionTitle,
     workspaceView,
+    workbench: conversation && workspaceTabsOpen && windowChat ? {
+      visible: focusWorkbenchOpen,
+      toggle: () => setFocusWorkbenchOpen((open) => !open),
+    } : undefined,
   }
 
   return (
     <OpenLinkThemeProvider theme={activeTheme}>
+      {windowChat && createPortal(
+        <div className="desktop-window-chat-toolbar" data-openlink-theme={activeTheme}>
+          <ChatTopbar {...chatTopbarProps} chatCollapsed={false} inWindow side="chat" showWorkspaceLauncher={!workspaceTabsOpen || workbenchHidden} />
+          {workspaceTabsOpen && !workbenchHidden && <ChatTopbar {...chatTopbarProps} inWindow side="workspace" />}
+        </div>, windowChat,
+      )}
       <div className="openlink-app-shell workspace-navigation-shell flex h-dvh min-h-[500px] overflow-hidden" data-theme={activeTheme}>
         <Sidebar
           activeChatId={sessionId}
@@ -2382,7 +2411,7 @@ export function ChatWorkspace({
           themeMode={themeMode}
         />
         <PageTransition className="flex min-w-0 flex-1 flex-col bg-[var(--app-background)]">
-          <div className="relative hidden min-h-0 flex-1 overflow-hidden xl:flex" data-workspace-layout={workspaceTabsOpen ? 'split' : 'chat-only'}>
+          <div className={`relative min-h-0 flex-1 overflow-hidden ${windowChat ? 'flex' : 'hidden xl:flex'}`} data-workspace-layout={workspaceTabsOpen ? 'split' : 'chat-only'}>
             <AnimatePresence initial={false} mode="popLayout">
               {workspaceTabsOpen ? (
                 <motion.div
@@ -2393,7 +2422,7 @@ export function ChatWorkspace({
                   key="workspace-split"
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <ResizablePanelGroup className="min-h-0" data-panel-motion={panelMotionActive ? 'active' : 'idle'} id="chat-workspace-panels" orientation="horizontal">
+                  <ResizablePanelGroup className="min-h-0" data-workbench-hidden={workbenchHidden || undefined} data-panel-motion={panelMotionActive ? 'active' : 'idle'} id="chat-workspace-panels" orientation="horizontal">
                     <ResizablePanel
                       collapsedSize="0px"
                       collapsible
@@ -2403,20 +2432,20 @@ export function ChatWorkspace({
                       id="chat-panel"
                       maxSize="50%"
                       minSize="390px"
-                      onResize={(size) => setChatPanelCollapsed(size.inPixels < 1)}
+                      onResize={(size) => { if (!workbenchHidden) setChatPanelCollapsed(size.inPixels < 1) }}
                       panelRef={chatPanelRef}
                       style={{ overflow: 'hidden' }}
                     >
                       <section
                         className="flex size-full min-w-0 flex-col overflow-hidden bg-[var(--app-background)]"
-                        style={panelMotionContentWidth === null ? undefined : {
+                        style={panelMotionContentWidth === null || workbenchHidden ? undefined : {
                           minWidth: `${panelMotionContentWidth}px`,
                           width: `${panelMotionContentWidth}px`,
                         }}
                       >
-                        <ChatTopbar {...chatTopbarProps} side="chat" />
-                        <ChatTimeline events={agentEvents} initialPrompt={initialPrompt} onRetryInitialPrompt={retrySavedInitialPrompt} isStreaming={agentStreamStatus === 'streaming'} showThinkingContent={thinkingVisibility === 'summary'} onFlowStatusChange={setActiveChatFlow} onEditMessage={async (id, text, options) => { await submitAgentMessage(text, null, { editMessageId: id, onAccepted: options?.onAccepted }) }} />
-                        <div className="px-2 pb-2">
+                        {!windowChat && <ChatTopbar {...chatTopbarProps} side="chat" />}
+                        <ChatTimeline contentClassName={workbenchHidden ? 'mx-auto w-full max-w-3xl' : undefined} events={agentEvents} initialPrompt={initialPrompt} onRetryInitialPrompt={retrySavedInitialPrompt} isStreaming={agentStreamStatus === 'streaming'} showThinkingContent={thinkingVisibility === 'summary'} onFlowStatusChange={setActiveChatFlow} onEditMessage={async (id, text, options) => { await submitAgentMessage(text, null, { editMessageId: id, onAccepted: options?.onAccepted }) }} />
+                        <div className="px-2 pb-2" data-focus-composer>
                           <ChatConfirmationDock onResolve={resolveConfirmation} requests={pendingConfirmations} />
                           <AccessWritesBanner sessionId={sessionId} />
                           <ChatComposer cloudRuntime={!localRuntime} codexResources={codexResources} composerResources={composerResources} context={contextStats} initialModel={autoStartModel} models={composerModels} onFork={navigateToFork} onInstallPlugin={installCodexPlugin} onInterrupt={interruptAgentMessage} onRename={() => setRenameRequestVersion((value) => value + 1)} onSubmit={submitAgentMessage} runtimeResources={runtimeResources} sessionId={sessionId} initialDraft={persistedUi.composerDraft} onDraftChange={updateComposerDraft} status={agentStreamStatus} activeFlow={activeChatFlow} />
@@ -2424,9 +2453,9 @@ export function ChatWorkspace({
                       </section>
                     </ResizablePanel>
                     <ResizableHandle aria-label={t('调整聊天视图宽度')} className="z-20 bg-[var(--app-border)]" id="chat-resize-handle" withHandle />
-                    <ResizablePanel className="min-w-0" groupResizeBehavior="preserve-relative-size" id="preview-panel" minSize="0px">
+                    <ResizablePanel className="min-w-0" groupResizeBehavior="preserve-relative-size" id="preview-panel" inert={workbenchHidden || undefined} minSize="0px">
                       <section className="flex size-full min-w-0 flex-col overflow-hidden bg-[var(--app-background)]">
-                        <ChatTopbar {...chatTopbarProps} side="workspace" />
+                        {!windowChat && <ChatTopbar {...chatTopbarProps} side="workspace" />}
                         <div className="min-h-0 min-w-0 flex-1">
                           <WorkspaceSurfaces browserState={browserState} browserWorkbenchRef={browserWorkbenchRef} dataSurface={dataSurface} initialBrowserUrl={browserState.address || persistedUi.browserAddress} initialPreviewTargetId={workspacePreviewState.targetIds[previewProjectId] ?? null} initialPreviewPagePath={workspacePreviewState.pagePaths[workspacePreviewState.targetIds[previewProjectId] ?? '']} previewPagePaths={workspacePreviewState.pagePaths} previewViewportModes={workspacePreviewState.viewportModes} openTabs={openWorkspaceTabs} uiReady={uiReady && workspacePreviewReady} previewProjects={previewProjects} previewProjectId={previewProjectId} canApplyDesign onSelectPreviewProject={selectPreviewProject} onSelectPreviewViewport={selectPreviewViewport} gitVersionError={gitVersionError} gitVersions={gitVersions} gitVersionsLoading={gitVersionsLoading} onBrowserStateChange={setBrowserState} onSelectGitVersion={selectGitVersion} onSelectWorkspaceTab={selectWorkspaceTab} onSubmitPreviewRequest={submitPreviewRequest} onPendingPreviewChangesChange={setPreviewHasPendingChanges} onRegisterPreviewPendingChangesConfirmation={registerPreviewPendingChangesConfirmation} onToggleDeviceView={toggleWorkspaceViewport} panelProps={{ activeWorkspace, avatarUrl, chatSessions, email, nickname, organizations, personalWorkspace, projectId, userId }} projectName={projectName} selectedGitRef={activePreviewGitRef} sessionId={sessionId} view={workspaceView} />
                         </div>
@@ -2444,7 +2473,7 @@ export function ChatWorkspace({
                   key="chat-only"
                   transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <ChatTopbar {...chatTopbarProps} chatCollapsed={false} side="chat" showWorkspaceLauncher />
+                  {!windowChat && <ChatTopbar {...chatTopbarProps} chatCollapsed={false} side="chat" showWorkspaceLauncher />}
                   <ChatTimeline contentClassName="mx-auto w-full max-w-3xl" events={agentEvents} initialPrompt={initialPrompt} onRetryInitialPrompt={retrySavedInitialPrompt} isStreaming={agentStreamStatus === 'streaming'} showThinkingContent={thinkingVisibility === 'summary'} onFlowStatusChange={setActiveChatFlow} onEditMessage={async (id, text, options) => { await submitAgentMessage(text, null, { editMessageId: id, onAccepted: options?.onAccepted }) }} />
                   <div className="flex w-full max-w-3xl shrink-0 flex-col px-2 pb-2">
                     <ChatConfirmationDock onResolve={resolveConfirmation} requests={pendingConfirmations} />
@@ -2455,7 +2484,7 @@ export function ChatWorkspace({
               )}
             </AnimatePresence>
           </div>
-          <div className="flex min-h-0 flex-1 xl:hidden">
+          {!windowChat && <div className="flex min-h-0 flex-1 xl:hidden">
             <section className="flex size-full min-w-0 flex-col bg-[var(--app-background)]">
               <ChatTopbar {...chatTopbarProps} chatCollapsed={false} side="chat" />
               <ChatTimeline events={agentEvents} initialPrompt={initialPrompt} onRetryInitialPrompt={retrySavedInitialPrompt} isStreaming={agentStreamStatus === 'streaming'} showThinkingContent={thinkingVisibility === 'summary'} onFlowStatusChange={setActiveChatFlow} onEditMessage={async (id, text, options) => { await submitAgentMessage(text, null, { editMessageId: id, onAccepted: options?.onAccepted }) }} />
@@ -2464,7 +2493,7 @@ export function ChatWorkspace({
                 <ChatComposer cloudRuntime={!localRuntime} codexResources={codexResources} composerResources={composerResources} context={contextStats} initialModel={autoStartModel} models={composerModels} onFork={navigateToFork} onInstallPlugin={installCodexPlugin} onInterrupt={interruptAgentMessage} onRename={() => setRenameRequestVersion((value) => value + 1)} onSubmit={submitAgentMessage} runtimeResources={runtimeResources} sessionId={sessionId} initialDraft={persistedUi.composerDraft} onDraftChange={updateComposerDraft} status={agentStreamStatus} activeFlow={activeChatFlow} />
               </div>
             </section>
-          </div>
+          </div>}
         </PageTransition>
       </div>
     </OpenLinkThemeProvider>

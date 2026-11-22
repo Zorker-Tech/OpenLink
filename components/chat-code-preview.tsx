@@ -10,6 +10,8 @@ interface ChatCodePreviewProps {
   language?: string
   className?: string
   streaming?: boolean
+  onEdit?: (content: string) => void
+  editorClassName?: string
 }
 
 /**
@@ -17,12 +19,15 @@ interface ChatCodePreviewProps {
  * The full code-server workbench remains the editing destination; this view is
  * only the live source snapshot attached to the corresponding file task.
  */
-export function ChatCodePreview({ path, content, language = 'plaintext', className = '', streaming = false }: ChatCodePreviewProps) {
+export function ChatCodePreview({ path, content, language = 'plaintext', className = '', streaming = false, onEdit, editorClassName = 'h-[220px]' }: ChatCodePreviewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const modelRef = useRef<import('monaco-editor').editor.ITextModel | null>(null)
   const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor | null>(null)
   const contentRef = useRef(content)
   contentRef.current = content
+  const onEditRef = useRef(onEdit)
+  onEditRef.current = onEdit
+  const editable = Boolean(onEdit)
   const t = useT()
 
   useEffect(() => {
@@ -42,7 +47,7 @@ export function ChatCodePreview({ path, content, language = 'plaintext', classNa
         minimap: { enabled: false },
         model,
         padding: { top: 8, bottom: 8 },
-        readOnly: true,
+        readOnly: !editable,
         renderLineHighlight: 'none',
         scrollBeyondLastLine: false,
         scrollbar: { alwaysConsumeMouseWheel: false, verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
@@ -56,6 +61,7 @@ export function ChatCodePreview({ path, content, language = 'plaintext', classNa
       }
       modelRef.current = model
       editorRef.current = editor
+      if (editable) editor.onDidChangeModelContent(() => onEditRef.current?.(model.getValue()))
     }).catch(() => {
       // The task card still renders its path/status if Monaco cannot load in a
       // constrained browser context. The full code-server view is unaffected.
@@ -68,7 +74,7 @@ export function ChatCodePreview({ path, content, language = 'plaintext', classNa
       editorRef.current = null
       modelRef.current = null
     }
-  }, [language, path])
+  }, [editable, language, path])
 
   useEffect(() => {
     const model = modelRef.current
@@ -81,7 +87,7 @@ export function ChatCodePreview({ path, content, language = 'plaintext', classNa
         <span className="min-w-0 truncate font-mono">{path}</span>
         {streaming ? <span className="shrink-0 text-[var(--app-subtle-foreground)]">{t('正在编辑')}</span> : null}
       </div>
-      <div className="h-[220px] w-full" ref={hostRef} />
+      <div className={`${editorClassName} w-full`} ref={hostRef} />
     </div>
   )
 }

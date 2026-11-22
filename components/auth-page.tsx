@@ -15,6 +15,7 @@ type AuthMode = 'login' | 'register'
 interface AuthPageProps {
   mode: AuthMode
   localRuntime?: boolean
+  confirmationPending?: boolean
   /**
    * Desktop hosts replace the browser redirect with a native PKCE flow that
    * returns the session to the same origin. Web leaves this undefined and
@@ -40,7 +41,7 @@ function authenticationErrorMessage(error: unknown, fallback: string) {
   return message && message !== '{}' && message !== '[object Object]' ? message : fallback
 }
 
-export function AuthPage({ mode, localRuntime = false, onPlatformLogin }: AuthPageProps) {
+export function AuthPage({ mode, localRuntime = false, confirmationPending = false, onPlatformLogin }: AuthPageProps) {
   const t = useT()
   const isRegister = mode === 'register'
   const isLocalRuntime = localRuntime
@@ -246,9 +247,9 @@ export function AuthPage({ mode, localRuntime = false, onPlatformLogin }: AuthPa
             </Button>
           )}
 
-          {(errorMessage || statusMessage) && (
+          {(errorMessage || statusMessage || confirmationPending) && (
             <p className={`w-full text-center text-sm leading-5 ${errorMessage ? 'text-destructive' : 'text-muted-foreground'}`} role={errorMessage ? 'alert' : 'status'}>
-              {errorMessage || statusMessage}
+              {errorMessage || statusMessage || t('Check your email to confirm your account.')}
             </p>
           )}
 

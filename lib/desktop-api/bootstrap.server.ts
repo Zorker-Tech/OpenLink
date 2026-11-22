@@ -396,6 +396,7 @@ async function loadChat(
     configuredModels,
     chatSessions,
     project,
+    previewProjects,
     initialEvents,
     skillSummaries,
     preferences,
@@ -411,6 +412,7 @@ async function loadChat(
     observeChatStage('models.load', listConfiguredModels(supabase, user.id)),
     observeChatStage('sessions.load', listChatSessions(supabase, user.id, chat.workspace_id)),
     observeChatStage('project.load', getProject(supabase, chat.project_id)),
+    observeChatStage('preview_projects.load', listProjects(supabase, chat.workspace_id)),
     observeChatStage('events.load', listPersistedChatEvents(supabase, user.id, chat.id)),
     observeChatStage('skills.load', listUserSkills(supabase, user.id)),
     observeChatStage('preferences.load', getUserPreferences(supabase, user.id)),
@@ -452,6 +454,10 @@ async function loadChat(
       personalWorkspace: personalSummary(personalWorkspace),
       projectId: project.id,
       projectName: project.name,
+      workspaceId: workspace.id,
+      previewProjects: previewProjects
+        .filter((candidate) => candidate.kind === 'code' && candidate.status !== 'archived')
+        .map(({ id, name }) => ({ id, name })),
       sessionId: chat.id,
       thinkingVisibility: preferences.thinkingVisibility,
       composerResources: {

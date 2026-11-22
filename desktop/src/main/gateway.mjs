@@ -160,15 +160,16 @@ export async function startGateway({
   host = '127.0.0.1',
   port = 43126,
   profile = { id: 'default', kind: 'remote' },
+  demo,
   logger = console,
 }) {
   let upstream
-  try {
+  if (!demo) try {
     upstream = new URL(upstreamUrl)
   } catch {
     throw new Error('Desktop gateway upstream URL is invalid')
   }
-  if (!['http:', 'https:'].includes(upstream.protocol) || upstream.username || upstream.password) {
+  if (upstream && (!['http:', 'https:'].includes(upstream.protocol) || upstream.username || upstream.password)) {
     throw new Error('Desktop gateway upstream must be a credential-free HTTP(S) URL')
   }
   if (!existsSync(join(rendererDir, 'index.html'))) {
@@ -178,7 +179,7 @@ export async function startGateway({
   // The profile kind is a client-side routing hint, not a secret. Shared
   // browser-preview code reads it to decide whether a gateway URL belongs to
   // this machine (local profile) or must remain on the remote origin.
-  const profileMeta = `  <meta name="openlink-desktop-profile-kind" content="${profile.kind}">\n`
+  const profileMeta = `  <meta name="openlink-desktop-profile-kind" content="${profile.kind}">\n${demo ? '  <meta name="openlink-demo" content="1">\n' : ''}`
   const rawIndex = await readFile(join(rendererDir, 'index.html'), 'utf8')
   const indexHtml = rawIndex.includes('</head>')
     ? rawIndex.replace('</head>', `${profileMeta}  </head>`)
@@ -186,7 +187,7 @@ export async function startGateway({
       ? rawIndex.replace('<body', `${profileMeta}<body`)
       : `${profileMeta}${rawIndex}`
 
-  const requestFn = upstream.protocol === 'https:' ? httpsRequest : httpRequest
+  const requestFn = upstream?.protocol === 'https:' ? httpsRequest : httpRequest
   let gatewayOrigin = `http://${host}:${port}`
   const sockets = new Set()
   const upstreamSockets = new Set()
@@ -213,7 +214,7 @@ export async function startGateway({
       return
     }
 
-    let pathname = '/'
+    let url
     try {
       // URL parsing normalizes dot segments, which is useful for SPA routes
       // but would erase an attempted traversal before the containment check.
@@ -227,19 +228,30 @@ export async function startGateway({
         sendText(response, 403, 'Forbidden')
         return
       }
-      pathname = new URL(request.url || '/', gatewayOrigin).pathname
+      url = new URL(request.url || '/', gatewayOrigin)
     } catch {
       sendText(response, 400, 'Bad Request')
       return
     }
 
+    const { pathname, search, searchParams } = url
     if (pathname === '/__openlink/health') {
       sendJson(response, 200, {
         ok: true,
         profile: profile.id,
         kind: profile.kind,
-        upstream: upstream.origin,
+        upstream: upstream?.origin ?? null,
+        ...(demo ? { mode: 'demo' } : {}),
       })
+      return
+    }
+
+    if (demo && ['/api/', '/auth/', '/__openlink/demo/', '/v1/'].some((prefix) => pathname.startsWith(prefix))) {
+      void demo.handle(request, response, { origin: gatewayOrigin, pathname, search, searchParams })
+      return
+    }
+    if (!demo && (pathname === '/__openlink/demo' || pathname.startsWith('/__openlink/demo/'))) {
+      sendText(response, 404, 'Not Found')
       return
     }
 
@@ -328,6 +340,11 @@ export async function startGateway({
       clientSocket.destroy()
       return
     }
+    if (demo) {
+      if (request.headers.host !== new URL(gatewayOrigin).host) return clientSocket.destroy()
+      demo.upgrade(request, clientSocket, clientHead, { origin: gatewayOrigin, pathname })
+      return
+    }
     if (!pathname.startsWith('/api/') && !pathname.startsWith('/auth/')) {
       clientSocket.destroy()
       return
@@ -386,12 +403,12 @@ export async function startGateway({
 
   const actualPort = server.address()?.port ?? port
   gatewayOrigin = `http://${host}:${actualPort}`
-  logger.info?.(`[desktop-gateway] ${profile.kind} profile ${profile.id} -> ${upstream.origin} on ${gatewayOrigin}`)
+  logger.info?.(`[desktop-gateway] ${profile.kind} profile ${profile.id} -> ${upstream?.origin ?? 'in-process demo'} on ${gatewayOrigin}`)
 
   return {
     origin: gatewayOrigin,
     port: actualPort,
-    upstream: upstream.origin,
+    upstream: upstream?.origin ?? null,
     async close() {
       server.closeAllConnections?.()
       server.closeIdleConnections?.()

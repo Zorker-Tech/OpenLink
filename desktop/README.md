@@ -137,3 +137,11 @@ settings persistence through the desktop action bridge.
 A true single-machine OpenLink (SQLite/PGlite storage, local auth, lightweight
 sandbox) is a different product shape. It must not be implemented as a hidden
 mode of this client or of the self-hosted server; see ADR-0031.
+
+## Local visual review
+
+Run `npm run desktop:demo` from the repository root to open the built Desktop
+with local scenario data. The Demo button replays login, signup, confirmation,
+onboarding, and workspace states. Run `npm run demo:web` to review the same
+scenario in a browser. See the [shared Demo package](../packages/openlink-demo/README.md)
+for the fixture contract and test commands.

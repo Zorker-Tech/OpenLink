@@ -53,6 +53,7 @@ test('profile store persists, activates, updates, and removes profiles', async (
     })
     await store.load()
     assert.equal(store.active()?.id, 'remote-default')
+    assert.equal(store.windowLayout(), 'standard')
 
     const cloud = await store.upsert({
       kind: 'cloud',
@@ -63,7 +64,7 @@ test('profile store persists, activates, updates, and removes profiles', async (
     assert.ok(cloud.id)
     assert.equal(store.list().length, 2)
 
-    await store.setActive(cloud.id)
+    await Promise.all([store.setActive(cloud.id), store.setWindowLayout('conversation')])
     assert.equal(store.active()?.id, cloud.id)
 
     const updated = await store.upsert({ ...cloud, name: 'Production 2' })
@@ -72,6 +73,7 @@ test('profile store persists, activates, updates, and removes profiles', async (
 
     const reloaded = createProfileStore({ filePath })
     await reloaded.load()
+    assert.equal(reloaded.windowLayout(), 'conversation')
     assert.equal(reloaded.active()?.name, 'Production 2')
     assert.equal(reloaded.list().length, 2)
 

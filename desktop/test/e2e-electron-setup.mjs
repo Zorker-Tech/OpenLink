@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -11,13 +12,7 @@ import { _electron as electron } from 'playwright'
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url))
 const desktopRoot = join(repositoryRoot, 'desktop')
 const rendererDir = join(desktopRoot, 'dist-renderer')
-const electronBinary =
-  process.env.OPENLINK_ELECTRON_BINARY ||
-  join(
-    desktopRoot,
-    'node_modules/electron/dist',
-    process.platform === 'win32' ? 'electron.exe' : 'electron',
-  )
+const electronBinary = process.env.OPENLINK_ELECTRON_BINARY || createRequire(import.meta.url)('electron')
 const nextPort = Number(process.env.OPENLINK_E2E_SETUP_PORT || 3102)
 const nextUrl = `http://127.0.0.1:${nextPort}`
 
