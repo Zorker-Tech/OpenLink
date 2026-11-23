@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { pendingBotConfirmations, pendingBotConfirmationsFromWorkHostEntries } from '../../lib/bot-confirmations.ts'
-import { BotEventAccumulator } from '../../lib/bot-transcript.ts'
+import { normalizeWorkHostTranscript, BotEventAccumulator } from '../../lib/bot-transcript.ts'
 
 function confirmation(id, overrides = {}) {
   return {
@@ -83,4 +83,22 @@ test('the Bot stream surfaces confirmation boundaries without waiting for a relo
 
   const resolvedUpdate = accumulator.consume(resolved('exec:3'))
   assert.ok(resolvedUpdate.updates.some((update) => update.type === 'confirmation-resolved' && update.id === 'exec:3'))
+})
+
+test('a multi-field form survives normalization and closes on a durable resolution', () => {
+  const fields = [
+    { id: 'project', label: 'Project', kind: 'text', required: true, placeholder: 'Enter a name' },
+    { id: 'stage', label: 'Stage', kind: 'select', required: false, options: ['Draft', 'Review'] },
+  ]
+  const entry = {
+    id: 'form-entry', kind: 'send-message', timestampMs: 1,
+    message: { type: 'widget', widget: { kind: 'bot-question', id: 'dialog-form', method: 'form', title: 'Project details', fields } },
+  }
+  const form = normalizeWorkHostTranscript([entry])[0]
+  assert.deepEqual(form.confirmation.fields, fields)
+  assert.equal(form.confirmation.status, 'pending')
+  assert.deepEqual(pendingBotConfirmationsFromWorkHostEntries([entry])[0].fields, fields)
+  assert.equal(normalizeWorkHostTranscript([entry, {
+    id: 'resolved-form', kind: 'event', event: { type: 'confirmation-resolved', extensionUiId: 'dialog-form' }, timestampMs: 2,
+  }])[0].confirmation.status, 'answered')
 })

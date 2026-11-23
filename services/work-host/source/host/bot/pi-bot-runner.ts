@@ -24,7 +24,7 @@ type RunStepContext = Parameters<RunnerStep>[1];
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 60 * 60_000;
 const ABORT_GRACE_MS = 5_000;
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form"]);
 const BOT_DELIVERY_GUIDANCE = [
   'Use SendMessage promptly when you have a useful first response. Answer simple questions directly and respond naturally to greetings.',
   'For a longer task, start with the actual request and a concrete first step or a focused question. Avoid generic acknowledgements and claims about work you have not done.',
@@ -332,6 +332,10 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
           emitExtensionUiCard(event, emit, now, context.runOptions.ackToken, emitGateway);
           continue;
         }
+        if (type === "openlink_confirmation_resolved" && !groupMember && typeof event.id === "string") {
+          emit({ type: "bot-question-resolved", id: event.id, timestampMs: now() });
+          continue;
+        }
         if (type === "auto_retry_start") {
           emit({ type: "retrying" });
           continue;
@@ -459,6 +463,7 @@ function emitExtensionUiCard(
     ? event.options.filter((option): option is string => typeof option === "string").slice(0, 64)
     : undefined;
   const placeholder = typeof event.placeholder === "string" ? event.placeholder : undefined;
+  const fields = method === "form" && Array.isArray(event.fields) ? event.fields.slice(0, 8) : undefined;
   emit({
     type: "send-message",
     message: {
@@ -471,6 +476,7 @@ function emitExtensionUiCard(
         ...(prompt === undefined ? {} : { prompt }),
         ...(options === undefined || options.length === 0 ? {} : { options }),
         ...(placeholder === undefined ? {} : { placeholder }),
+        ...(fields === undefined ? {} : { fields }),
       },
     },
     timestampMs: now(),

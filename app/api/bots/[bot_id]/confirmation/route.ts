@@ -1,5 +1,6 @@
 import { appendBotConfirmationResolved, ensureBotRuntimeProjection, getBot } from '@/lib/bots'
 import { BotRuntimeError, respondBotConfirmation } from '@/lib/bot-runtime.server'
+import { readBoundedBody } from '@/lib/read-bounded-body'
 import { createClient } from '@/utils/supabase/server'
 
 export const runtime = 'nodejs'
@@ -43,7 +44,9 @@ export async function POST(
 
   let body: { id: string; approved?: boolean; value?: string }
   try {
-    body = parseBody(await request.json())
+    const raw = await readBoundedBody(request, 700_000)
+    if (!raw) return errorResponse('INVALID_BODY', 413)
+    body = parseBody(JSON.parse(raw.toString('utf8')))
   } catch {
     return errorResponse('INVALID_BODY', 400)
   }

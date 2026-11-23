@@ -3,6 +3,7 @@
  * A turn is traced, given the context it replies in, run against its runner, and then looked at: what the agent said,
  * what it should have said, what went wrong, and whether another attempt is worth making — with the nudges, the
  * follow-up turns and the recovery sends that come out of that all decided here. */
+import { createHash } from "node:crypto";
 import { isMessageAddress } from "../../shared/message-reference.ts";
 import { slateDualSurfaceToolTelemetry } from "../../shared/agents/agent-tool-names.ts";
 import { SLATE_REACTION_AGENT } from "../../shared/transcript.ts";
@@ -650,6 +651,20 @@ export class TurnRuntime {
       this.tm.runLifecycle.trackActivityFromUpdate(agentUpdate, runSession.id);
     }
     switch (agentUpdate.type) {
+      case "bot-question-resolved": {
+        if (runSession == null || typeof agentUpdate.id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(agentUpdate.id)) return undefined;
+        const marker = createHash("sha256").update(agentUpdate.id).digest("hex").slice(0, 32);
+        const entry = {
+          id: `confirmation-resolved-${marker}`,
+          kind: "event",
+          event: { type: "confirmation-resolved", extensionUiId: agentUpdate.id },
+          timestampMs: agentUpdate.timestampMs,
+        };
+        if (runSession.db.getEntryById(entry.id)) return undefined;
+        if (isForActiveAgent) this.tm.appendEntry(entry);
+        else if (runSession.db.appendTranscriptEntry(entry)) this.tm.roster.emit({ type: "appended", entry }, runSession.id);
+        return undefined;
+      }
       case "client-side-tool-v2": {
         if (runSession == null) return undefined;
         const event = this.tm.clientSideToolV2.publish(runSession.id, agentUpdate.update);

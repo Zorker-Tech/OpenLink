@@ -19,6 +19,7 @@ import { promisify } from 'node:util'
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici'
 import { CodexAppServerRuntime, stageCodexPromptFiles } from './codex-runtime.js'
 import { workerPromptResources } from './bot-prompt-resources.js'
+import { askUserParameters, parseBotAnswer, prepareBotQuestion, type BotQuestionInput } from './bot-interaction.js'
 import { piPromptProtocolInput } from './prompt-protocol.js'
 import { handleBrowserMcpRequest } from './browser-mcp.js'
 import { discoverInstructionResources } from './instruction-resources.js'
@@ -941,8 +942,8 @@ class SdkAgentRuntime {
     if (!pending || !this.activeResponse || this.activeResponse.writableEnded) {
       throw new Error('No active extension UI request matches this response')
     }
-    this.writeFrame({ type: 'openlink_confirmation_resolved', ...response })
     pending.resolve(response)
+    this.writeFrame({ type: 'openlink_confirmation_resolved', id: response.id, ...(response.cancelled ? { cancelled: true } : {}) })
   }
 
   private writeFrame(value: unknown): boolean {
@@ -958,10 +959,7 @@ class SdkAgentRuntime {
 
   private cancelPendingUi(): void {
     if (!this.pendingUi.size) return
-    for (const [id, pending] of this.pendingUi) {
-      this.writeFrame({ type: 'openlink_confirmation_resolved', id, cancelled: true })
-      pending.cancel()
-    }
+    for (const pending of this.pendingUi.values()) pending.cancel()
     this.pendingUi.clear()
   }
 
@@ -987,12 +985,15 @@ class SdkAgentRuntime {
         cleanup()
         resolveValue(value)
       }
-      const onAbort = () => finish(fallback)
+      const onAbort = () => {
+        this.writeFrame({ type: 'openlink_confirmation_resolved', id, cancelled: true })
+        finish(fallback)
+      }
       signal?.addEventListener('abort', onAbort, { once: true })
-      if (options?.timeout && options.timeout > 0) timeout = setTimeout(() => finish(fallback), options.timeout)
+      if (options?.timeout && options.timeout > 0) timeout = setTimeout(onAbort, options.timeout)
       this.pendingUi.set(id, {
         resolve: (uiResponse) => finish(parse(uiResponse)),
-        cancel: () => finish(fallback),
+        cancel: onAbort,
       })
       if (!this.writeFrame({ type: 'extension_ui_request', id, ...request })) finish(fallback)
     })
@@ -1155,6 +1156,20 @@ class SdkAgentRuntime {
       sessionManager,
       resourceLoader,
       customTools: [
+        ...(this.worker.botMode && !this.groupTurn ? [defineTool({
+          name: 'AskUser',
+          label: 'Ask the user',
+          description: 'Ask a question, request explicit confirmation, or collect a non-sensitive form in this conversation. Wait for the answer before dependent work. Use mode select with options, or mode form with uniquely named fields. Never request passwords, passcodes, API tokens, payment details, or other credentials with this tool.',
+          parameters: askUserParameters,
+          execute: async (_id, parameters: BotQuestionInput, signal) => {
+            const question = prepareBotQuestion(parameters)
+            const answer = await this.requestUi<boolean | string | Record<string, string> | null>(
+              question, { signal }, null, response => parseBotAnswer(parameters, response),
+            )
+            const result = answer === null ? { status: 'dismissed' } : { status: 'answered', answer }
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+          },
+        })] : []),
         defineTool({
           name: 'SendMessage',
           label: 'Send message',

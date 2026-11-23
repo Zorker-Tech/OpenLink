@@ -1,6 +1,6 @@
 import type { OpenLinkAgentEvent } from '@/lib/agent-runtime/events'
 import type { PendingBeat, TranscriptAttachment, TranscriptEntry } from '@zorker/bot-demo'
-import { botConfirmationRequest, type BotConfirmationRequest } from './bot-confirmations.ts'
+import { botConfirmationRequest, parseBotQuestionWidget, type BotConfirmationRequest } from './bot-confirmations.ts'
 import { isSilentBotReply } from '../services/work-host/source/shared/bot-delivery-text.ts'
 
 export type BotActivityStatus = 'running' | 'done' | 'failed'
@@ -328,28 +328,16 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
       ? message.widget as Record<string, unknown>
       : null
     if (widget?.kind === 'bot-question') {
-      const confirmationId = text(widget.id).trim()
-      if (!confirmationId) return null
-      const method = widget.method === 'confirm' || widget.method === 'select' || widget.method === 'input' || widget.method === 'editor'
-        ? widget.method
-        : undefined
-      const options = Array.isArray(widget.options)
-        ? widget.options.flatMap((option) => {
-            const value = text(option).trim()
-            return value ? [value] : []
-          }).slice(0, 24)
-        : []
+      const question = parseBotQuestionWidget(widget)
+      if (!question) return null
+      const { confirmationKind: _kind, ...confirmation } = question
       return {
         kind: 'confirmation',
         id,
         timestampMs: at,
         confirmation: {
-          id: confirmationId,
-          title: text(widget.title).trim() || 'Confirmation needed',
-          ...(text(widget.prompt).trim() ? { message: text(widget.prompt).trim().slice(0, 4_000) } : {}),
-          ...(options.length ? { options } : {}),
-          ...(method ? { inputKind: method } : {}),
-          status: entry.respondedValue != null ? 'answered' : 'pending',
+          ...confirmation,
+          status: entry.respondedValue != null || entry.widgetSkipped === true || entry.widgetDismissed === true ? 'answered' : 'pending',
         },
       }
     }
@@ -369,14 +357,10 @@ export function pendingConfirmationsFromTranscript(
 ): BotConfirmationRequest[] {
   return entries.flatMap((entry) => {
     if (entry.kind !== 'confirmation' || entry.confirmation.status !== 'pending') return []
-    const { id, title, message, options, inputKind } = entry.confirmation
+    const { status: _status, ...request } = entry.confirmation
     return [{
-      id,
-      title,
-      ...(message ? { message } : {}),
-      ...(options ? { options } : {}),
-      ...(inputKind ? { inputKind } : {}),
-      confirmationKind: inputKind === 'confirm' ? 'approval' as const : 'question' as const,
+      ...request,
+      confirmationKind: request.inputKind === 'confirm' ? 'approval' as const : 'question' as const,
     }]
   })
 }
@@ -480,6 +464,8 @@ export function toWorkHostEntry(entry: BotTranscriptEntry): Record<string, unkno
           ...(entry.confirmation.message ? { prompt: entry.confirmation.message } : {}),
           ...(entry.confirmation.options ? { options: entry.confirmation.options } : {}),
           ...(entry.confirmation.inputKind ? { method: entry.confirmation.inputKind } : {}),
+          ...(entry.confirmation.fields ? { fields: entry.confirmation.fields } : {}),
+          ...(entry.confirmation.placeholder ? { placeholder: entry.confirmation.placeholder } : {}),
         },
       },
       timestampMs: at,

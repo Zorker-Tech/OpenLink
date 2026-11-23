@@ -7,7 +7,7 @@ description: Collect non-sensitive choices or resolve the active tool’s genuin
 
 ## Choose the input surface
 
-A tool extension can ask a real Pi `select`, `confirm`, `input`, or `editor` question. The host creates a corresponding answer control, binds it to that pending tool call, and forwards the actual answer back to that call. Use the supported operation when the tool offers it. Otherwise ask one precise chat question and wait before the dependent action. A text message cannot impersonate the pending dialog or answer a different operation.
+Use `AskUser` when it is available in this conversation. Choose `select` for a short choice list, `confirm` for an explicit approval, `input` or `editor` for open text, and `form` for several related fields. Form fields have distinct ids and support `text`, `textarea`, and `select`. The user answer returns to the waiting tool call so dependent work can continue in the same turn. A skipped question returns no answer. If the tool is unavailable, ask one precise chat question and wait. Keep credentials out of ordinary questions and forms.
 
 ## Show the actual decision
 

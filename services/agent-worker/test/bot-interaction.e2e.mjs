@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+const fields = [
+  { id: 'project', label: 'Project', kind: 'text', required: true },
+  { id: 'stage', label: 'Stage', kind: 'select', options: ['Draft', 'Review'], required: true },
+]
+
+async function listen(server) {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  return server.address().port
+}
+
+let resumed = false
+const model = createServer((request, response) => {
+  void (async () => {
+    if (request.method === 'GET') {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ object: 'list', data: [{ id: 'fixture', object: 'model' }] }))
+      return
+    }
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const body = JSON.parse(Buffer.concat(chunks).toString())
+    resumed = body.messages.some(message => message.role === 'tool' && String(message.content).includes('Launch plan') && String(message.content).includes('Review'))
+    const call = {
+      index: 0, id: 'call_form_fixture', type: 'function',
+      function: { name: 'AskUser', arguments: JSON.stringify({ title: 'Project details', mode: 'form', fields }) },
+    }
+    const template = { id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture' }
+    const first = resumed ? { role: 'assistant', content: 'I received the form.' } : { role: 'assistant', tool_calls: [call] }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    for (const choice of [{ delta: first, finish_reason: null }, { delta: {}, finish_reason: resumed ? 'stop' : 'tool_calls' }]) {
+      response.write('data: ' + JSON.stringify({ ...template, choices: [{ index: 0, ...choice }] }) + '\n\n')
+    }
+    response.end('data: [DONE]\n\n')
+  })().catch(() => response.destroy())
+})
+const upstream = await listen(model)
+const probe = createServer()
+const port = await listen(probe)
+await new Promise(resolve => probe.close(resolve))
+
+const root = await mkdtemp(join(tmpdir(), 'openlink-form-smoke-'))
+const workspace = join(root, 'workspace')
+await mkdir(workspace)
+const token = randomUUID()
+const origin = 'http://127.0.0.1:' + port
+const worker = spawn(process.execPath, [fileURLToPath(new URL('../dist/main.js', import.meta.url))], {
+  env: {
+    HOME: root, PATH: process.env.PATH,
+    OPENLINK_AGENT_WORKER_TOKEN: token,
+    OPENLINK_AGENT_WORKER_HOST: '127.0.0.1',
+    OPENLINK_AGENT_WORKER_PORT: String(port),
+    OPENLINK_AGENT_WORKSPACE_ROOT: workspace,
+    OPENLINK_AGENT_SESSION_ROOT: join(root, 'session'),
+    OPENLINK_AGENT_MODEL: 'fixture-provider/fixture',
+    OPENLINK_PROVIDER_ID: 'fixture-provider',
+    OPENLINK_PROVIDER_API_KEY: token,
+    OPENLINK_PROVIDER_BASE_URL: 'http://127.0.0.1:' + upstream + '/v1',
+    OPENLINK_AGENT_BOT_MODE: '1',
+  },
+  stdio: ['ignore', 'ignore', 'pipe'],
+})
+const exited = new Promise(resolve => worker.once('exit', resolve))
+let errors = ''
+worker.stderr.on('data', chunk => { errors += chunk.toString() })
+
+try {
+  let ready = false
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (worker.exitCode !== null) break
+    ready = Boolean((await fetch(origin + '/healthz', { signal: AbortSignal.timeout(300) }).catch(() => null))?.ok)
+    if (ready) break
+    await delay(100)
+  }
+  assert(ready, errors.slice(-1200))
+
+  const post = (path, body) => fetch(origin + path, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(12_000),
+  })
+  const response = await post('/v1/events', { message: 'Ask for project details in a form.' })
+  assert.equal(response.status, 200)
+  let pending = ''
+  let asked = false
+  let answered = false
+  for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
+    const lines = (pending + chunk).split('\n')
+    pending = lines.pop()
+    for (const line of lines) {
+      if (!line) continue
+      const event = JSON.parse(line)
+      if (event.type === 'extension_ui_request' && event.method === 'form') {
+        asked = true
+        assert.deepEqual(event.fields, fields)
+        const invalid = await post('/v1/extension-ui-response', { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Invalid' }) })
+        assert.equal(invalid.status, 400)
+        const valid = await post('/v1/extension-ui-response', { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Review' }) })
+        assert(valid.ok)
+      }
+      if (event.type === 'openlink_confirmation_resolved') {
+        assert(!Object.hasOwn(event, 'value'))
+        answered = true
+      }
+    }
+  }
+  assert(asked && answered && resumed, 'Expected the same model turn to resume with the submitted form')
+  console.log('Pi form request, validation, and continuation passed.')
+} finally {
+  worker.kill('SIGTERM')
+  await Promise.race([exited, delay(2000)])
+  model.close()
+  await rm(root, { force: true, recursive: true })
+}

@@ -95,6 +95,15 @@ export type ActivityEntry = {
   }
 }
 
+export type ConfirmationField = {
+  id: string
+  label: string
+  kind: 'text' | 'textarea' | 'select'
+  required?: boolean
+  options?: string[]
+  placeholder?: string
+}
+
 export type ConfirmationEntry = {
   kind: 'confirmation'
   id: string
@@ -104,7 +113,9 @@ export type ConfirmationEntry = {
     title: string
     message?: string
     options?: string[]
-    inputKind?: 'confirm' | 'select' | 'input' | 'editor'
+    inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form'
+    fields?: ConfirmationField[]
+    placeholder?: string
     status: 'pending' | 'answered'
   }
 }

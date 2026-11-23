@@ -1,13 +1,9 @@
 import type { OpenLinkAgentEvent } from './agent-runtime/events'
+import type { ConfirmationEntry, ConfirmationField } from '@zorker/bot-demo'
 
 export const BOT_CONFIRMATION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/
 
-export interface BotConfirmationRequest {
-  id: string
-  title: string
-  message?: string
-  options?: string[]
-  inputKind?: 'confirm' | 'select' | 'input' | 'editor'
+export interface BotConfirmationRequest extends Omit<ConfirmationEntry['confirmation'], 'status'> {
   confirmationKind?: 'approval' | 'question'
 }
 
@@ -26,6 +22,38 @@ function confirmationOptions(value: unknown): string[] | undefined {
     return text ? [text] : []
   }))].slice(0, 24)
   return options.length ? options : undefined
+}
+
+export function parseBotQuestionWidget(card: Record<string, unknown>): BotConfirmationRequest | null {
+  if (card.kind !== 'bot-question' || typeof card.id !== 'string' || !BOT_CONFIRMATION_ID_PATTERN.test(card.id)) return null
+  const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor' || card.method === 'form'
+    ? card.method : undefined
+  const fields: ConfirmationField[] = []
+  if (method === 'form') {
+    if (!Array.isArray(card.fields) || !card.fields.length || card.fields.length > 8) return null
+    for (const value of card.fields) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+      const { id, label, kind, required, options, placeholder } = value as Record<string, unknown>
+      const name = boundedText(label, 300)
+      const choices = confirmationOptions(options)
+      const hint = boundedText(placeholder, 300)
+      if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,47}$/.test(id) || ['constructor', 'prototype'].includes(id)
+        || fields.some(field => field.id === id) || !name || (kind !== 'text' && kind !== 'textarea' && kind !== 'select')
+        || (kind === 'select' && !choices?.length)) return null
+      fields.push({ id, label: name, kind, required: required === true, ...(choices ? { options: choices } : {}), ...(hint ? { placeholder: hint } : {}) })
+    }
+  }
+  const message = boundedText(card.prompt, 4_000)
+  const options = confirmationOptions(card.options)
+  const placeholder = boundedText(card.placeholder, 300)
+  if (method === 'select' && !options?.length) return null
+  return {
+    id: card.id,
+    title: boundedText(card.title, 300) || 'Confirmation needed',
+    ...(message ? { message } : {}), ...(options ? { options } : {}), ...(placeholder ? { placeholder } : {}),
+    ...(method ? { inputKind: method } : {}), ...(fields.length ? { fields } : {}),
+    confirmationKind: method === 'confirm' ? 'approval' : 'question',
+  }
 }
 
 /** Convert a canonical confirmation event into the bounded shape the dock can render and resolve. */
@@ -68,24 +96,8 @@ export function pendingBotConfirmationsFromWorkHostEntries(
       if (record.type !== 'widget') continue
       const widget = record.widget
       if (widget === null || typeof widget !== 'object' || Array.isArray(widget)) continue
-      const card = widget as Record<string, unknown>
-      if (card.kind !== 'bot-question') continue
-      const id = typeof card.id === 'string' ? card.id : ''
-      if (!BOT_CONFIRMATION_ID_PATTERN.test(id)) continue
-      const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor'
-        ? card.method
-        : undefined
-      const title = boundedText(card.title, 300) || 'Confirmation needed'
-      const messageText = boundedText(card.prompt, 4_000)
-      const options = confirmationOptions(card.options)
-      pending.set(id, {
-        id,
-        title,
-        ...(messageText ? { message: messageText } : {}),
-        ...(options ? { options } : {}),
-        ...(method ? { inputKind: method } : {}),
-        confirmationKind: method === 'confirm' ? 'approval' : 'question',
-      })
+      const parsed = parseBotQuestionWidget(widget as Record<string, unknown>)
+      if (parsed) pending.set(parsed.id, parsed)
       continue
     }
     if (kind === 'event') {

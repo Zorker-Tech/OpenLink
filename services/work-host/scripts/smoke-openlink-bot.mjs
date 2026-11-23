@@ -27,6 +27,10 @@ const firstReplyText = 'Hi! What would you like to work on?'
 const genericReplyPrompt = 'Reply without a useful quick result'
 const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late'
 const inactiveReplyPrompt = 'Verify a queued reply while another conversation is active'
+const formPrompt = 'Collect the project details in a form'
+const formFields = [{ id: 'project', label: 'Project', kind: 'text', required: true }]
+let resolveForm
+const formResponse = new Promise(resolve => { resolveForm = resolve })
 const completeFirstReplyPrompt = 'How many minutes are in an hour?'
 const completeFirstReplyText = 'An hour has 60 minutes.'
 const privateGroupDraft = 'This draft must never reach the public group.'
@@ -159,7 +163,7 @@ const substrate = createServer((request, response) => {
         assert(temperature === 0.85 && maxTokens === 192, 'The first-response completion did not use its own sampling options')
         assert(systemPrompt.includes('in the user’s language') && latencySensitive, 'The first-reply request did not select the latency-sensitive path')
         const finished = dialogue.latestUserMessage === completeFirstReplyPrompt
-        if (dialogue.latestUserMessage === inactiveReplyPrompt) return json(response, 200, { text: '' })
+        if (dialogue.latestUserMessage === inactiveReplyPrompt || dialogue.latestUserMessage === formPrompt) return json(response, 200, { text: '' })
         if (dialogue.latestUserMessage === burstPrompt) {
           await delay(200)
           return json(response, 200, { text: JSON.stringify({ m: 'I’ll check each queued request', f: true, e: null }) })
@@ -196,6 +200,11 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && body.message.length > 0, 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === formPrompt) {
+        response.write(JSON.stringify({ type: 'extension_ui_request', id: 'form-fixture', method: 'form', title: 'Project details', fields: formFields }) + '\n')
+        await formResponse
+        response.write(JSON.stringify({ type: 'openlink_confirmation_resolved', id: 'form-fixture' }) + '\n')
+      }
       if (body.message.includes(burstPrompt)) {
         burstStarted += 1
         await burstGate
@@ -230,7 +239,15 @@ const substrate = createServer((request, response) => {
       response.end()
       return
     }
-    if (request.method === 'POST' && (url.pathname === '/v1/cancel' || url.pathname === '/v1/extension-ui-response')) {
+    if (request.method === 'POST' && url.pathname === '/v1/extension-ui-response') {
+      const body = await readJson(request)
+      if (body.id === 'form-fixture') {
+        assert(JSON.parse(body.value).project === 'Launch plan', 'The answer did not reach the waiting Worker')
+        resolveForm()
+      }
+      return json(response, 202, { ok: true })
+    }
+    if (request.method === 'POST' && url.pathname === '/v1/cancel') {
       return json(response, 202, { ok: true })
     }
     return json(response, 404, { error: `unexpected substrate route ${request.method} ${url.pathname}` })
@@ -410,6 +427,27 @@ try {
   while (burstStarted < 3 && Date.now() < burstDeadline) await delay(30);
   assert(burstStarted === 3, 'One or more accepted user messages never reached the model');
 
+  await request(baseUrl, 'sendPrompt', {
+    agentId, prompt: formPrompt, clientNonce: 'bot-form-smoke-request', acceptOnly: true, requireQuickBotReply: true,
+  })
+  const formDeadline = Date.now() + 8_000
+  let proposedForm
+  while (!proposedForm && Date.now() < formDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+    proposedForm = entries.find(entry => entry.message?.widget?.id === 'form-fixture')
+    if (!proposedForm) await delay(50)
+  }
+  assert(JSON.stringify(proposedForm?.message?.widget?.fields) === JSON.stringify(formFields), 'The form did not persist with its field schema')
+  await request(baseUrl, 'respondBotExtensionUi', { agentId, id: 'form-fixture', value: JSON.stringify({ project: 'Launch plan' }) })
+  const resolutionDeadline = Date.now() + 8_000
+  let resolution
+  while (!resolution && Date.now() < resolutionDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+    resolution = entries.find(entry => entry.event?.extensionUiId === 'form-fixture')
+    if (!resolution) await delay(50)
+  }
+  assert(resolution?.event?.type === 'confirmation-resolved' && !JSON.stringify(resolution).includes('Launch plan'), 'The form did not resolve safely in history')
+
   const secret = randomBytes(32).toString('hex')
   const mcp = await request(baseUrl, 'configureBotConnectors', {
     agentId, botId, action: 'save-mcp', name: 'Connector fixture', url: 'https://mcp.example.com/',
@@ -544,6 +582,7 @@ try {
   if (errors.trim()) process.stderr.write(`${errors.trim()}\n`)
   process.exitCode = 1
 } finally {
+  resolveForm()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),

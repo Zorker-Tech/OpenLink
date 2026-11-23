@@ -16,7 +16,7 @@ import {
 } from '@zorker/bot-demo/app'
 import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
-import { ChatConfirmationDock, type ComposerConfirmationRequest } from '@/components/chat-confirmation-dock'
+import { BotInteractionCard } from '@/components/bot/bot-interaction-card'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
 import { BotMarkdown, BotPrompt } from '@/components/bot/bot-markdown'
@@ -302,7 +302,7 @@ export function BotWorkspace({
     activeDetail?.transcript.map((entry) => [entry.id, entry] as const),
   ), [activeDetail?.transcript])
   const activeReply = replyTarget?.botId === activeId ? replyTarget : null
-  const activeConfirmations: ComposerConfirmationRequest[] = activeDetail?.pendingConfirmations ?? []
+  const activeConfirmations = activeDetail?.pendingConfirmations ?? []
   const activePending = pendingMap[activeId] ?? null
   const activeGroupSpeaker = activePending?.groupMember
     ? activeBot?.members.find(member => member.workAgentId === activePending.groupMember?.id) : undefined
@@ -1199,6 +1199,7 @@ export function BotWorkspace({
                       </div>
                     ) : null}
                     <AppTranscript
+                      renderConfirmation={(entry) => <BotInteractionCard key={entry.confirmation.id} question={entry.confirmation} onResolve={(id, approved, value) => resolveBotConfirmation(activeBot.id, id, approved, value)} />}
                       assetBase={ASSET_BASE}
                       cardStatus="done"
                       displayName={activeBot.name}
@@ -1290,10 +1291,9 @@ export function BotWorkspace({
                       <ArrowDown aria-hidden="true" size={16} />
                     </button>
                   ) : null}
-                  <ChatConfirmationDock
-                    onResolve={(id, approved, value) => resolveBotConfirmation(activeBot.id, id, approved, value)}
-                    requests={activeConfirmations}
-                  />
+                  {activeConfirmations.filter(question => !activeTranscript.some(entry => entry.kind === 'confirmation' && entry.confirmation.id === question.id)).map(question => (
+                    <BotInteractionCard key={question.id} question={{ ...question, status: 'pending' }} onResolve={(id, approved, value) => resolveBotConfirmation(activeBot.id, id, approved, value)} />
+                  ))}
                   <AppComposer
                     disabled={!activeDetail?.runtimeReady}
                     displayName={activeBot.name}

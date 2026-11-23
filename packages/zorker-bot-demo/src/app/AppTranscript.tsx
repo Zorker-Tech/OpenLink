@@ -48,6 +48,7 @@ export type AppTranscriptProps = {
   replyTargetId?: string
   unreadAfter?: number
   renderMessage?: (content: string) => ReactNode
+  renderConfirmation?: (entry: Extract<TranscriptEntry, { kind: 'confirmation' }>) => ReactNode
   renderPrompt?: (content: string) => ReactNode
   renderGroupAuthor?: (author: { id: string; name: string }) => ReactNode
   renderGroupAvatar?: (author: { id: string; name: string }) => ReactNode
@@ -77,6 +78,7 @@ export function AppTranscript({
   replyTargetId,
   unreadAfter,
   renderMessage,
+  renderConfirmation,
   renderPrompt,
   renderGroupAuthor,
   renderGroupAvatar,
@@ -107,7 +109,7 @@ export function AppTranscript({
       case 'activity':
         return <ActivityCard entry={entry} />
       case 'confirmation':
-        return <ConfirmationCard entry={entry} />
+        return renderConfirmation ? renderConfirmation(entry) : <ConfirmationCard entry={entry} />
       case 'agent-message':
       case 'user-message': {
         const author = session.isGroup && entry.kind === 'agent-message' ? entry.author : undefined
