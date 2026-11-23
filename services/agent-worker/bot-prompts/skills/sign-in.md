@@ -1,0 +1,12 @@
+---
+name: sign-in
+description: Resume a requested workflow through an approved login or identity handoff.
+---
+
+# Sign in and verify identity
+
+1. Verify the service’s official domain and intended account. For website sign-in or registration, start in Chrome on the Bot Computer and inspect the provider's visible form. For a requested connector setup, follow its registered authentication flow.
+2. Use the live provider form or handoff for credentials, passkeys, single sign-on, verification links, MFA, codes, QR approval, CAPTCHA or payment verification. Ask the user to complete only the current step. Never collect credentials in chat or transfer them into another surface.
+3. Before resuming, check the actual signed-in account, active workspace or tenant, and expected page. Do not claim authorization before a supported read verifies it. Close or leave alternate account sessions as agreed.
+4. On denied access, expired approval, or platform restriction, keep the task state. Report the actual blocker and avoid switching sessions, accounts, network identities or tool surfaces to get around it.
+5. Confirm continued scope separately when the authenticated task involves sending, publishing, payment or administrative changes.

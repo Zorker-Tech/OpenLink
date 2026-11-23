@@ -71,4 +71,9 @@ test('writes the agent-desktop skill to Pi and Codex skill roots', () => {
   assert.equal(files.length, directories.length)
   assert.ok(files.every((file) => file.data === AGENT_DESKTOP_SKILL))
   assert.match(AGENT_DESKTOP_SKILL, /agent-desktop snapshot/)
+  for (const file of desktopAutomationSkillFiles(true)) {
+    assert.match(file.data, /Use Live Browser for one-off public web work/)
+    assert.match(file.data, /Use Chrome on the Bot Computer when web work requires retained state/)
+    assert.doesNotMatch(file.data, /For web-only work, prefer browser tools/)
+  }
 })

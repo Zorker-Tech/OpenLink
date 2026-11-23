@@ -10,12 +10,15 @@ import type { ProjectRuntimeDescriptor } from './project-runtime.js'
  */
 export const RUNTIME_POLICY_REVISION = '2026-11-06-runtime-policy-v4'
 
-export function runtimePolicyFor(runtime: ProjectRuntimeDescriptor | undefined, capabilities: { projectMemory?: boolean } = {}): string | undefined {
+type RuntimePolicyCapabilities = { projectMemory?: boolean; botMode?: boolean }
+
+export function runtimePolicyFor(runtime: ProjectRuntimeDescriptor | undefined, capabilities: RuntimePolicyCapabilities = {}): string | undefined {
   const architecture = runtime ? runtime.architecture ?? (runtime.backend === 'podman-machine' ? 'e1' : 't1') : undefined
   const desktop = runtime ? desktopAutomationAvailable(runtime) : false
   const agentTools = runtime ? agentToolsAvailable(runtime) : false
   const browser = Boolean(runtime?.browserHostEndpoint)
   const projectMemory = capabilities.projectMemory === true
+  const botMode = capabilities.botMode === true
   if (!runtime && !projectMemory) return undefined
   if (!desktop && !agentTools && !browser && !projectMemory) return undefined
 
@@ -29,13 +32,19 @@ export function runtimePolicyFor(runtime: ProjectRuntimeDescriptor | undefined, 
     '- Code, files, terminal work, and data inspection belong to the normal coding tools.',
   ]
   if (browser) {
-    lines.push(
+    if (botMode) lines.push(
+      '- Use Live Browser for one-off web actions that need no retained session or durable result, including public searches, direct lookups and previews. Use browser_open, browser_navigate and browser_read as available.',
+    )
+    else lines.push(
       '- The Live Browser is always available for this session. Use browser_pages and browser_open to launch and inspect a real page; browser_navigate, browser_click, browser_type, browser_key, browser_scroll, browser_screenshot, and browser_dialog drive the same browser the user sees in the Realtime workspace.',
       '- Do not use desktop automation for ordinary web pages when the browser tools can perform the task. Keep one browser page per logical task and close extra pages when finished.',
     )
   }
   if (desktop) {
-    lines.push(
+    if (botMode) lines.push(
+      '- For web work that needs a retained session, saved information or a lasting action, use Google Chrome in the Bot Computer. This includes sign-in, account registration, form submission, saving files or settings, and work that must be resumed later. Inspect the desktop with desktop_status and desktop_list_apps, then use desktop_snapshot, desktop_click, desktop_type, desktop_press and desktop_launch for observation and actions.',
+    )
+    else lines.push(
       '- For native GUI applications, OS dialogs, windows, menus, and tasks that require the visible Ubuntu desktop, use the desktop tools first (desktop_status, desktop_list_apps, desktop_snapshot, desktop_click, desktop_type, desktop_press, desktop_launch). The `agent-desktop` CLI is the equivalent shell fallback.',
       '- For web-only work, prefer the browser tools when they are available. Use desktop tools when the user explicitly asks for visible browser or desktop interaction.',
       '- Do not infer GUI state from screenshots when desktop_status or desktop_snapshot can answer it; observe before acting and observe again after an action.',
@@ -60,7 +69,7 @@ export function runtimePolicyFor(runtime: ProjectRuntimeDescriptor | undefined, 
   return lines.join('\n')
 }
 
-export function runtimePolicyEnvironment(runtime: ProjectRuntimeDescriptor | undefined, capabilities: { projectMemory?: boolean } = {}): Record<string, string> {
+export function runtimePolicyEnvironment(runtime: ProjectRuntimeDescriptor | undefined, capabilities: RuntimePolicyCapabilities = {}): Record<string, string> {
   const policy = runtimePolicyFor(runtime, capabilities)
   if (!policy) return {}
   return {

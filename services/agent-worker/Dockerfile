@@ -67,3 +67,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
   && cp /usr/share/backgrounds/ubuntu-wallpaper-d.png /usr/share/xfce4/backdrops/xubuntu-wallpaper.png \
   && chmod 644 /usr/share/xfce4/backdrops/xubuntu-wallpaper.png \
   && rm -rf /var/lib/apt/lists/*
+
+COPY services/agent-worker/bot-prompts ./bot-prompts
+RUN chmod -R a-w ./bot-prompts

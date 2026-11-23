@@ -710,6 +710,7 @@ export class LocalOpenSandboxBackend {
     const connection = this.connectionFor(projectRuntime)
     const desktopAutomation = desktopAutomationAvailable(projectRuntime)
     const agentTools = agentToolsAvailable(projectRuntime)
+    const botMode = /^bot-/.test(sessionId)
     const sandbox = await Sandbox.create({
       connectionConfig: connection,
       image: projectRuntime?.agentWorkerImage ?? this.config.image,
@@ -720,11 +721,14 @@ export class LocalOpenSandboxBackend {
         OPENLINK_AGENT_WORKER_PORT: '43130',
         OPENLINK_AGENT_WORKSPACE_ROOT: '/workspace',
         OPENLINK_AGENT_SESSION_ROOT: '/openlink/session',
-        ...(/^bot-/.test(sessionId) && egressEnabled ? { OPENLINK_INSPIRATION_SANDBOX_NETWORK: '1' } : {}),
+        ...(botMode ? {
+          OPENLINK_AGENT_BOT_MODE: '1',
+          ...(egressEnabled ? { OPENLINK_INSPIRATION_SANDBOX_NETWORK: '1' } : {}),
+        } : {}),
         OPENLINK_DESKTOP_MODE: desktopMode,
         ...(desktopAutomation && projectRuntime ? desktopAutomationEnvironment(projectRuntime) : {}),
         ...(agentTools ? agentToolRegistryEnvironment() : {}),
-        ...runtimePolicyEnvironment(projectRuntime, { projectMemory: Boolean(projectId && this.config.projectMemoryMcp) }),
+        ...runtimePolicyEnvironment(projectRuntime, { botMode, projectMemory: Boolean(projectId && this.config.projectMemoryMcp) }),
         ...(desktopMode === 'ubuntu-iso' ? {
           OPENLINK_DESKTOP_ISO: '/opt/openlink/ubuntu-desktop.iso',
           OPENLINK_DESKTOP_CACHE_ROOT: '/opt/openlink/desktop-cache',
@@ -857,7 +861,7 @@ export class LocalOpenSandboxBackend {
           ...(desktopAutomation ? desktopAutomationSkillDirectories().map((path) => ({ path, mode: 777 })) : []),
           ...(agentTools ? agentToolsSkillDirectories().map((path) => ({ path, mode: 777 })) : []),
         ])
-        if (desktopAutomation) await sandbox.files.writeFiles(desktopAutomationSkillFiles())
+        if (desktopAutomation) await sandbox.files.writeFiles(desktopAutomationSkillFiles(botMode))
         if (agentTools) await sandbox.files.writeFiles(agentToolsSkillFiles())
         if (nativeSession) {
           const serialized = [nativeSession.header, ...nativeSession.entries].map((entry) => JSON.stringify(entry)).join('\n') + '\n'

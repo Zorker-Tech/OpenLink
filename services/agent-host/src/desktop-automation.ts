@@ -20,6 +20,8 @@ export interface DesktopAutomationSkillFile {
   data: string
 }
 
+const DEFAULT_WEB_ROUTING = `For web-only work, prefer browser tools when they are available. Use the desktop path when the user asks for visible browser or desktop interaction.`
+
 export const AGENT_DESKTOP_SKILL = `---
 name: agent-desktop
 description: Use the project's Ubuntu desktop for native GUI apps, windows, dialogs, menus, and visible desktop interaction.
@@ -33,9 +35,7 @@ The project has a real Ubuntu GNOME desktop. Prefer the session's native
 diagnostics not exposed by the native tools.
 
 Use desktop tools when the task involves native applications, OS dialogs,
-windows, menus, or the visible desktop. For web-only work, prefer browser tools
-when they are available; use the desktop path when the user asks for visible
-browser or desktop interaction.
+windows, menus, or the visible desktop. ${DEFAULT_WEB_ROUTING}
 
 Before the first snapshot in a session, read the version-matched guide:
 
@@ -108,9 +108,12 @@ export function desktopAutomationSkillDirectories(): string[] {
   ]
 }
 
-export function desktopAutomationSkillFiles(): DesktopAutomationSkillFile[] {
+export function desktopAutomationSkillFiles(botMode = false): DesktopAutomationSkillFile[] {
+  const data = botMode
+    ? AGENT_DESKTOP_SKILL.replace(DEFAULT_WEB_ROUTING, 'Use Live Browser for one-off public web work. Use Chrome on the Bot Computer when web work requires retained state, sign-in, saved information or a lasting change.')
+    : AGENT_DESKTOP_SKILL
   return desktopAutomationSkillDirectories().map((directory) => ({
     path: `${directory}/SKILL.md`,
-    data: AGENT_DESKTOP_SKILL,
+    data,
   }))
 }

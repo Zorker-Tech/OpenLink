@@ -18,6 +18,7 @@ import { relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici'
 import { CodexAppServerRuntime, stageCodexPromptFiles } from './codex-runtime.js'
+import { workerPromptResources } from './bot-prompt-resources.js'
 import { piPromptProtocolInput } from './prompt-protocol.js'
 import { handleBrowserMcpRequest } from './browser-mcp.js'
 import { discoverInstructionResources } from './instruction-resources.js'
@@ -66,6 +67,7 @@ interface WorkerConfig {
   accessMode: 'restricted' | 'ask' | 'open'
   turnIdleTimeoutMs: number
   runtimePolicy?: string
+  botMode: boolean
 }
 
 interface AgentExtensionUiResponse {
@@ -199,6 +201,7 @@ function config(): WorkerConfig {
       const policy = process.env.OPENLINK_AGENT_RUNTIME_POLICY?.trim()
       return policy && policy.length <= 16_000 && !policy.includes('\0') ? policy : undefined
     })(),
+    botMode: process.env.OPENLINK_AGENT_BOT_MODE === '1',
   }
 }
 
@@ -708,7 +711,7 @@ class SdkAgentRuntime {
       agentDir: this.worker.sessionRoot,
       noExtensions: true,
       additionalExtensionPaths: extensions,
-      ...(this.worker.runtimePolicy ? { appendSystemPrompt: [this.worker.runtimePolicy] } : {}),
+      ...(await workerPromptResources(this.worker)),
     })
     await resourceLoader.reload()
     const commands = [
@@ -1125,7 +1128,7 @@ class SdkAgentRuntime {
         pi.on('before_agent_start', event => this.deliveryGuidance
           ? { systemPrompt: event.systemPrompt + '\n\n' + this.deliveryGuidance } : undefined)
       }],
-      ...(this.worker.runtimePolicy ? { appendSystemPrompt: [this.worker.runtimePolicy] } : {}),
+      ...(await workerPromptResources(this.worker)),
     })
     await resourceLoader.reload()
     const sendToUser = (content: string): boolean => {
