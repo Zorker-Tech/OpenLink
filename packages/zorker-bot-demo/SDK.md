@@ -48,5 +48,3 @@ Use **Play demo** to start the selected scenario. After a run completes, the com
 ## Compose a custom demo
 
 The same package exports `OpenLinkAppShell` and `OpenLinkNavigationRail` for layout and navigation, and `AppTranscript`, `AppComposer`, `AppCommandPalette`, `ActivityCard`, `ConfirmationCard`, and `SystemEntry` for the Bot UI. These components take state and callbacks from the host. If composing custom scenes, supply avatar URLs and any assets referenced by the chosen timeline entries.
-
-Within this repository, the homepage uses the source entry `@zorker/bot-demo/embed` and the stylesheet `@zorker/bot-demo/embed.css`. The addressable SDK package built by the command above is `@zorker/openlink-demo`.
