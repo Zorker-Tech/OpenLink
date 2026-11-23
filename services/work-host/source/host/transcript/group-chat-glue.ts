@@ -13,6 +13,7 @@ import {
 } from "../../shared/agents/sharing.ts";
 import { isMessageAddress } from "../../shared/message-reference.ts";
 import { isSilentBotReply } from "../../shared/bot-delivery-text.ts";
+import { botAttachmentReference, isBotAttachmentGroup, prepareBotGroupAttachments, type BotGroupAttachmentAccess } from "../bot/bot-attachments.ts";
 import {
   readSlateProfileFile,
   getSlateProfilePath,
@@ -27,6 +28,7 @@ import {
 } from "../groups/group-store.ts";
 import {
   assertMembersAreNotGroups,
+  GROUP_MAX_MESSAGES_PER_TURN,
   buildGroupRedriveNote,
   isPassContent,
   isSameMemberSet,
@@ -49,6 +51,7 @@ import {
   GroupChatOrchestrator,
   type GroupOrchestratorDeps,
 } from "./group-chat-orchestrator.ts";
+import type { GroupMemberReply } from "./group-chat-orchestrator-contracts.ts";
 import { describeAgentRunError } from "./agent-run-error.ts";
 import { AgentGoneError } from "./session-runtime.ts";
 import { allocateTranscriptEntryId } from "./transcript-entry-ids.ts";
@@ -322,15 +325,29 @@ export class GroupChatGlue {
   ): GroupOrchestratorDeps {
     const roomConfig = readSlateGroupConfig(dirname(session.dbPath));
     const remoteMembers = roomConfig?.remoteMembers ?? [];
-    const anchor = userMessageId === undefined ? undefined : this.entriesFor(session).find(entry => entry.id === userMessageId);
-    const replyTo = typeof anchor?.replyTo === 'string' ? anchor.id : undefined;
+    const openingEntries = userMessageId === undefined ? [] : this.entriesFor(session);
+    const anchor = openingEntries.find(entry => entry.id === userMessageId);
+    const openingEntryIds = new Set(openingEntries.map(entry => entry.id));
+    const inputIds = new Set(openingEntries.filter(entry => entry.id === userMessageId
+      || (typeof anchor?.batchId === 'string' && entry.batchId === anchor.batchId)).map(entry => entry.id));
+    const replyToEntryId = typeof anchor?.replyTo === 'string' ? anchor.replyTo : undefined;
+    const replyTo = replyToEntryId ? anchor?.id : undefined;
     return {
       isSharedRoom: roomConfig?.sharedRoomId != null,
       resolveMembers: (ids) => this.resolveGroupMembers(ids, remoteMembers),
       readHistory: () => {
         const history = this.readGroupHistory(session);
         const anchorIndex = userMessageId === undefined ? -1 : history.findIndex(entry => entry.id === userMessageId);
-        return anchorIndex === -1 ? history : history.filter((entry, index) => index <= anchorIndex || entry.speaker.kind !== 'user');
+        if (anchorIndex === -1) return history;
+        const visible = history.filter((entry, index) => index <= anchorIndex || entry.speaker.kind !== 'user');
+        const inputIndex = visible.findIndex(entry => entry.id && inputIds.has(entry.id));
+        if (inputIndex < 0) return visible;
+        // A prior turn can reply after this input was queued. Its replies belong
+        // before this input in the member's context, including the whole file batch.
+        const inputAndReplies = visible.slice(inputIndex);
+        const priorReplies = inputAndReplies.filter(entry => entry.speaker.kind === 'member' && entry.id && openingEntryIds.has(entry.id));
+        const current = inputAndReplies.filter(entry => entry.speaker.kind === 'user' || !entry.id || !openingEntryIds.has(entry.id));
+        return [...visible.slice(0, inputIndex), ...priorReplies, ...current];
       },
       runMemberTurn: async (turnRequest) => {
         const { member } = turnRequest;
@@ -340,7 +357,7 @@ export class GroupChatGlue {
         try {
           return await this.runGroupMemberTurn(session, turnRequest,
             () => this.tm.sendPipeline.currentTurnEpoch(session) === epoch,
-            traceCtx, lane, requestSource, progress);
+            traceCtx, lane, requestSource, progress, replyToEntryId);
         } finally {
           progress('idle');
         }
@@ -384,13 +401,14 @@ export class GroupChatGlue {
 
   async runGroupMemberTurn(
     groupRoom: LiveSession,
-    turnRequest: { member: GroupMember; systemPrompt: string; prompt: string },
+    turnRequest: Parameters<GroupOrchestratorDeps["runMemberTurn"]>[0],
     isRoomTurnCurrent: () => boolean,
     traceCtx?: unknown,
     lane = "background",
     requestSource?: string,
     progress?: (phase: 'working' | 'speaking') => void,
-  ): Promise<string[]> {
+    replyToEntryId?: string,
+  ): Promise<GroupMemberReply[]> {
     if (isRemoteAgentId(turnRequest.member.id)) {
       return this.runRemoteGroupMemberTurn(groupRoom, turnRequest.member);
     }
@@ -417,8 +435,29 @@ export class GroupChatGlue {
     } catch {
       return [];
     }
-    const sentMessages: string[] = [];
-    const requiresBotRuntime = readSlateGroupConfig(dirname(groupRoom.dbPath))?.externalId != null;
+    const sentMessages: GroupMemberReply[] = [];
+    const groupDir = dirname(groupRoom.dbPath);
+    const groupConfig = readSlateGroupConfig(groupDir);
+    const requiresBotRuntime = groupConfig?.externalId != null;
+    const maxReplies = effective.maxReplies ?? GROUP_MAX_MESSAGES_PER_TURN;
+    const memberCanUseFiles = () => {
+      if (!isRoomTurnCurrent()) return false;
+      const config = readSlateGroupConfig(groupDir);
+      return isBotAttachmentGroup(config) && config.memberIds.includes(memberRoom.id);
+    };
+    const groupAttachments: BotGroupAttachmentAccess | undefined = isBotAttachmentGroup(groupConfig) ? {
+      roomId: groupRoom.id,
+      available: memberCanUseFiles,
+      canSend: () => memberCanUseFiles() && sentMessages.length < maxReplies,
+      read: async () => {
+        const ids = new Set(effective.attachmentEntryIds);
+        if (replyToEntryId) ids.add(replyToEntryId);
+        if (!ids.size || !memberCanUseFiles()) return [];
+        const entries = this.entriesFor(groupRoom).filter(entry => ids.has(entry.id) && botAttachmentReference(entry));
+        const files = await prepareBotGroupAttachments(groupRoom.id, entries);
+        return memberCanUseFiles() ? files : [];
+      },
+    } : undefined;
     let lastReactionApplied = false;
     let trackActivity = createGroupMemberActivityTracker();
     const memberTransport = {
@@ -437,11 +476,16 @@ export class GroupChatGlue {
           return;
         }
         if (update.type === 'tool-call' && update.status === 'pending') progress?.('working');
-        if (update.type === "send-message" && update.message?.type === "text" && typeof update.message.content === 'string'
-          && !isPassContent(update.message.content) && !isSilentBotReply(update.message.content)) {
-          sentMessages.push(update.message.content);
-          progress?.('speaking');
+        if (update.type !== 'send-message' || sentMessages.length >= maxReplies) return;
+        const message = update.message;
+        if (message?.type === 'text' && typeof message.content === 'string'
+          && !isPassContent(message.content) && !isSilentBotReply(message.content)) sentMessages.push(message.content);
+        else if (groupAttachments?.canSend() && message?.type === 'attachment'
+          && typeof message.url === 'string' && typeof message.file_name === 'string') {
+          sentMessages.push({ type: 'attachment', url: message.url, file_name: message.file_name });
         }
+        else return;
+        progress?.('speaking');
       },
       lastReactionApplied: () => lastReactionApplied,
     };
@@ -469,6 +513,7 @@ export class GroupChatGlue {
               {
                 systemPrompt: effective.systemPrompt,
                 ...(requiresBotRuntime ? { requiresBotRuntime: true } : {}),
+                ...(groupAttachments ? { groupAttachments } : {}),
                 isSharedRoomTurn:
                   this.tm.sharedRooms.sharedRoomConfigOf(groupRoom) != null,
               },
@@ -618,22 +663,28 @@ export class GroupChatGlue {
     );
   }
 
-  postGroupMemberMessage(session: LiveSession, groupMember: GroupMember, content: string, replyTo?: string): void {
-    if (isPassContent(content) || isSilentBotReply(content)) return;
+  postGroupMemberMessage(session: LiveSession, groupMember: GroupMember, content: GroupMemberReply, replyTo?: string): void {
+    if (typeof content === 'string') {
+      if (isPassContent(content) || isSilentBotReply(content)) return;
+    } else {
+      const config = readSlateGroupConfig(dirname(session.dbPath));
+      if (!isBotAttachmentGroup(config) || !config.memberIds.includes(groupMember.id)) return;
+    }
     const transcriptEntry: TranscriptEntry = {
       kind: "send-message",
       id: allocateTranscriptEntryId(this.entriesFor(session), "send-message"),
-      message: { type: "text", content },
+      message: typeof content === 'string' ? { type: "text", content } : content,
       timestampMs: Date.now(),
       author: { id: groupMember.id, name: groupMember.name },
       ...(replyTo ? { replyTo } : {}),
     };
     this.writeGroupEntry(session, transcriptEntry);
-    this.tm.sharedRooms.publishSharedRoomEntryIfNeeded(session, transcriptEntry);
+    if (typeof content === 'string') this.tm.sharedRooms.publishSharedRoomEntryIfNeeded(session, transcriptEntry);
   }
 
   readGroupHistory(session: LiveSession): GroupMessage[] {
     const transcriptEntries = this.entriesFor(session);
+    const includeFiles = isBotAttachmentGroup(readSlateGroupConfig(dirname(session.dbPath)));
     const messages: GroupMessage[] = [];
     const authorByEntry = new Map(transcriptEntries.flatMap((entry) => {
       const author = entry.author as { id?: unknown } | undefined;
@@ -641,6 +692,21 @@ export class GroupChatGlue {
         ? [[entry.id, author.id] as const] : [];
     }));
     for (const transcriptEntry of transcriptEntries) {
+      const attachment = includeFiles && transcriptEntry.streaming !== true ? botAttachmentReference(transcriptEntry) : null;
+      if (attachment) {
+        const author = transcriptEntry.author as { id: string; name: string } | undefined;
+        const replyToMemberId = typeof transcriptEntry.replyTo === 'string' ? authorByEntry.get(transcriptEntry.replyTo) : undefined;
+        if (transcriptEntry.kind === 'user-attachment' || typeof author?.id === 'string') {
+          messages.push({
+            id: transcriptEntry.id,
+            attachment: true,
+            ...(replyToMemberId ? { replyToMemberId } : {}),
+            speaker: transcriptEntry.kind === 'user-attachment' ? { kind: 'user' } : { kind: 'member', id: author!.id, name: author!.name },
+            content: `[Attached file: ${JSON.stringify(attachment.name)}]`,
+          });
+        }
+        continue;
+      }
       if (
         transcriptEntry.kind === "message" &&
         transcriptEntry.role === "user" &&

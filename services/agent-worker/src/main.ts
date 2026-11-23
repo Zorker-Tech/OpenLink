@@ -255,8 +255,8 @@ type WorkerPromptAttachment = {
   relativePath?: string; sizeBytes: number; sha256: string; contentBase64: string
 }
 
-async function readPrompt(request: IncomingMessage): Promise<{ message: string; attachments: WorkerPromptAttachment[]; deliveryGuidance?: string; management: boolean; connectorTools: boolean }> {
-  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown }
+async function readPrompt(request: IncomingMessage): Promise<{ message: string; attachments: WorkerPromptAttachment[]; deliveryGuidance?: string; management: boolean; connectorTools: boolean; groupFiles: boolean }> {
+  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown; groupFiles?: unknown }
   const message = typeof body.message === 'string' ? body.message.trim() : ''
   const deliveryGuidance = typeof body.deliveryGuidance === 'string' ? body.deliveryGuidance.trim() : undefined
   if (deliveryGuidance && deliveryGuidance.length > 2_048) throw new Error('deliveryGuidance is invalid')
@@ -332,7 +332,7 @@ async function readPrompt(request: IncomingMessage): Promise<{ message: string; 
     return { type: 'image' as const, mediaType, url, ...(filename ? { filename } : {}) }
   })
   if (!message && !attachments.length) throw new Error('message is invalid')
-  return { message, attachments, management: body.management === true, connectorTools: body.connectorTools === true, ...(deliveryGuidance ? { deliveryGuidance } : {}) }
+  return { message, attachments, management: body.management === true, connectorTools: body.connectorTools === true, groupFiles: body.groupFiles === true, ...(deliveryGuidance ? { deliveryGuidance } : {}) }
 }
 
 async function readExtensionUiResponse(request: IncomingMessage): Promise<AgentExtensionUiResponse> {
@@ -488,7 +488,7 @@ class SdkAgentRuntime {
   private gitSnapshotSignature?: string
   private turnBaseline?: GitWorkingTreeBaseline | null
 
-  constructor(private readonly worker: WorkerConfig, private readonly groupTurn = false) {}
+  constructor(private readonly worker: WorkerConfig, private readonly groupTurn = false, private readonly groupFiles = false) {}
 
   async disposeGroupTurn(): Promise<void> {
     await this.turnBaseline?.dispose().catch(() => undefined)
@@ -1191,10 +1191,13 @@ class SdkAgentRuntime {
             const result = { status: saved ? 'saved' : 'dismissed' }
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
           },
-        }), defineTool({
+        })] : []),
+        ...(this.worker.botMode && (!this.groupTurn || this.groupFiles) ? [defineTool({
           name: 'SendFile',
           label: 'Attach a workspace file',
-          description: 'Attach a file the user asked to receive from this Bot workspace. Use a file you have checked. Do not attach credentials, environment secrets, or unrelated data.',
+          description: this.groupTurn
+            ? 'Attach a file the user asked to share with this group. Check that the file is appropriate for every member. Never attach private conversation material, credentials, secrets, or unrelated data.'
+            : 'Attach a file the user asked to receive from this Bot workspace. Use a file you have checked. Do not attach credentials, environment secrets, or unrelated data.',
           parameters: Type.Object({ path: Type.String({ minLength: 1, maxLength: 1024 }) }),
           execute: async (_id, parameters: { path: string }) => {
             const file = await readBotWorkspaceAttachment(this.worker.workspaceRoot, parameters.path)
@@ -1601,7 +1604,7 @@ const server = createServer((request, response) => {
       response.writeHead(404).end()
       return
     }
-    const { message, attachments, deliveryGuidance, management, connectorTools } = await readPrompt(request)
+    const { message, attachments, deliveryGuidance, management, connectorTools, groupFiles } = await readPrompt(request)
     if (groupTurn && !(runtime instanceof SdkAgentRuntime)) throw new Error('Group turns require the Pi runtime')
     if (!groupTurn) await ensureRuntimeReady()
     if (groupTurn && activeGroupTurn) throw new Error('A group turn is already running')
@@ -1617,7 +1620,7 @@ const server = createServer((request, response) => {
     if (groupTurn) {
       // A member's group context comes from the room transcript supplied by
       // the host. Its private conversation never enters this session.
-      const groupRuntime = new SdkAgentRuntime(worker, true)
+      const groupRuntime = new SdkAgentRuntime(worker, true, groupFiles)
       activeGroupTurn = groupRuntime
       try {
         await groupRuntime.prompt(message, response, abortController.signal, attachments, deliveryGuidance, management)

@@ -31,6 +31,14 @@ const formPrompt = 'Collect the project details in a form'
 const formFields = [{ id: 'project', label: 'Project', kind: 'text', required: true }]
 const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
+const groupInput = [
+  { filename: 'group-note.txt', contentBase64: Buffer.from('Group project notes.').toString('base64') },
+  { filename: 'group-checklist.txt', contentBase64: Buffer.from('Group checklist.').toString('base64') },
+]
+const groupOutput = { filename: 'group-result.txt', contentBase64: Buffer.from('A shared result.').toString('base64') }
+let groupUploadsObserved = 0
+let resolveGroupAttachment
+const groupAttachmentResult = new Promise(resolve => { resolveGroupAttachment = resolve })
 let resolveAttachment
 const attachmentResult = new Promise(resolve => { resolveAttachment = resolve })
 let resolveForm
@@ -119,6 +127,12 @@ const substrate = createServer((request, response) => {
       assert(body.action === 'create_routine' && body.schedule === '0 9 * * 1-5', 'The proactive routine request was not forwarded')
       return json(response, 201, { routine: { id: 'rollback-review', isEnabled: false } })
     }
+    if (request.method === 'POST' && url.pathname === '/v1/group/management/resolve') {
+      const body = await readJson(request)
+      assert(body.id === 'group-send-file-fixture' && body.result?.attached === true, 'Group member file delivery did not resolve')
+      resolveGroupAttachment()
+      return response.writeHead(204).end()
+    }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
       if (body.id === 'send-file-fixture') {
@@ -193,6 +207,19 @@ const substrate = createServer((request, response) => {
       const body = await readJson(request)
       assert(body.deliveryGuidance?.includes('participant in a group chat'), 'The isolated worker did not receive the group system prompt')
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message.includes(groupInput[0].filename)) {
+        assert(body.groupFiles === true, 'The group did not grant file delivery to its member')
+        for (const input of groupInput) {
+          assert(body.message.includes(input.filename), 'One file from the batch is missing from the group history')
+          assert(body.attachments?.some(file => file.filename === input.filename && file.contentBase64 === input.contentBase64), 'An attachment from the same batch did not reach the group member')
+        }
+        assert(!body.attachments.some(file => file.filename === 'note.txt' || file.filename === 'result.txt'), 'A private file crossed into the group')
+        groupUploadsObserved += 1
+        if (groupUploadsObserved === 1) {
+          response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'group-send-file-fixture', parameters: { kind: 'attachment', ...groupOutput } }) + '\n')
+          await groupAttachmentResult
+        }
+      }
       for (const event of [
         { type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', delta: privateGroupDraft } },
         { type: 'message_update', assistantMessageEvent: { type: 'text_delta', delta: privateGroupDraft } },
@@ -584,6 +611,30 @@ try {
     'the group stream did not deliver a member message',
   )
   assert(groupFrames.some(frame => frame.channel === 'transcript' && frame.payload?.type === 'group-member' && frame.payload?.member?.id), 'The group stream did not expose member activity')
+
+  const groupFileRequest = {
+    agentId: groupAgentId, prompt: '', clientNonce: 'group-attachment-only-fixture', acceptOnly: true, attachmentUploads: groupInput,
+  }
+  const groupFileReceipt = await request(baseUrl, 'sendPrompt', groupFileRequest)
+  assert(groupFileReceipt.accepted, 'The group rejected an attachment-only send')
+  const retryGroupFile = await request(baseUrl, 'sendPrompt', groupFileRequest)
+  assert(retryGroupFile.entryId === groupFileReceipt.entryId, 'Retrying the group upload changed its receipt')
+  const groupFileDeadline = Date.now() + 8_000
+  let groupEntries = []
+  while (Date.now() < groupFileDeadline) {
+    groupEntries = await request(baseUrl, 'getAgentTranscript', { id: groupAgentId })
+    if (groupUploadsObserved >= 2 && groupEntries.some(entry => entry.message?.file_name === groupOutput.filename)) break
+    await delay(50)
+  }
+  assert(groupUploadsObserved >= 2, 'Both group members did not receive the uploaded bytes')
+  for (const file of [...groupInput, groupOutput]) {
+    const matching = groupEntries.filter(entry => (entry.file_name ?? entry.message?.file_name) === file.filename)
+    assert(matching.length === 1, 'A group file was missing or duplicated')
+    const [entry] = matching
+    if (file === groupOutput) assert([agentId, secondAgentId].includes(entry.author?.id), 'The shared file is missing its member author')
+    const download = await request(baseUrl, 'readBotAttachment', { agentId: groupAgentId, entryId: entry.id })
+    assert(download?.filename === file.filename && download?.contentBase64 === file.contentBase64, 'The group attachment could not be downloaded')
+  }
 
   const status = await request(baseUrl, 'getBotBoxStatus', { agentId })
   assert(status?.state === 'running', 'getBotBoxStatus did not report a running box')

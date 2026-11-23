@@ -17,6 +17,7 @@
  * top of the file so the composition itself reads as wiring.
  */
 import { dirname } from "node:path";
+import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts";
 import { TranscriptMirrorOffloadPool } from "./agents/isolation/transcript-mirror-offload.ts";
 import {
   createRunnerToolInputs,
@@ -159,6 +160,7 @@ export interface HostRunnerHooks {
 export interface HostRunnerOverrides {
   readonly groupMemberTurn?: boolean;
   readonly isSharedRoomTurn?: boolean;
+  readonly groupAttachments?: BotGroupAttachmentAccess;
   readonly systemPrompt?: unknown;
   readonly [key: string]: unknown;
 }
@@ -929,6 +931,7 @@ export function createHostRunnerComposition<Runner extends ProductionSessionBoun
         deps.emitGatewayEvent({ channel: "computer-action", payload: { agentId, ...action } });
       },
       systemPrompt: overrides.systemPrompt,
+      ...(overrides.groupAttachments ? { groupAttachments: overrides.groupAttachments } : {}),
       ...(overrides.requiresBotRuntime === true ? { requiresBotRuntime: true } : {}),
       isMultitaskEnabled: () => looseMethod(experiments, "isMultitaskEnabled")?.() ?? false,
       isSendMessageDeliveryOwedEnabled: () => looseMethod(experiments, "isSendMessageDeliveryOwedEnabled")?.() ?? false,

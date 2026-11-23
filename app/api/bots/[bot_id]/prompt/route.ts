@@ -68,7 +68,7 @@ export async function POST(
   }
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 10_000) : ''
   const attachments = body.attachmentUploads === undefined ? undefined : parseBotAttachmentUploads(body.attachmentUploads)
-  if (attachments === null || (attachments && (found.kind !== 'bot' || body.acceptOnly !== true))) return errorResponse('BOT_ATTACHMENTS_INVALID', 400)
+  if (attachments === null || (attachments && body.acceptOnly !== true)) return errorResponse('BOT_ATTACHMENTS_INVALID', 400)
   if (!message && !attachments?.length) return errorResponse('MESSAGE_REQUIRED', 400)
   const clientNonce = typeof body.clientNonce === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.clientNonce)
     ? body.clientNonce

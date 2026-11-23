@@ -13,6 +13,7 @@ import { getSlateAgentsRootDir } from "./storage/agent-paths.ts"
 import { BotRuntimeStore, type BotRuntimeBinding } from "./bot/bot-runtime-store.ts"
 import { createBotRuntimeGateway } from "./bot/bot-runtime-gateway.ts"
 import { createPiBotRunStep } from "./bot/pi-bot-runner.ts"
+import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts"
 import { createBotManagementClient } from './bot/bot-management-client.ts'
 import { PiWorkerClient } from "./bot/pi-worker-client.ts"
 import { generateFirstBotReply } from "./bot/first-bot-reply.ts"
@@ -110,6 +111,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               getBinding: () => botRuntimeStore.read(binding.agentId),
               emitGatewayEvent,
               groupMember,
+              ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               manageBot: async (id, parameters) => {
                 if (parameters.kind !== 'mcp') return manageBot?.(id, parameters) ?? { error: 'BOT_MANAGEMENT_UNAVAILABLE' }

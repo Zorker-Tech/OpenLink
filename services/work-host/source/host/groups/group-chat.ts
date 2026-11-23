@@ -23,6 +23,7 @@ export interface GroupMember { id: string; name: string; description: string }
 export interface GroupDescription { name: string; description: string }
 export type GroupMessage = {
   id?: string;
+  attachment?: true;
   replyToMemberId?: string;
   speaker: { kind: 'user'; name?: string } | { kind: 'member'; id: string; name: string };
   content: string;
@@ -118,9 +119,11 @@ export function resolveResponders<T extends Pick<GroupMember, "id" | "name">>(me
   const memberIds = new Set(members.map(({ id }) => id));
   let everyone = false;
   for (const message of history.slice(roundStart(history))) {
-    const targets = parseGroupMentions(message.content, members);
-    everyone ||= targets.isEveryone;
-    for (const id of targets.memberIds) mentioned.add(id);
+    if (!message.attachment) {
+      const targets = parseGroupMentions(message.content, members);
+      everyone ||= targets.isEveryone;
+      for (const id of targets.memberIds) mentioned.add(id);
+    }
     if (message.speaker.kind === 'user' && message.replyToMemberId && memberIds.has(message.replyToMemberId)) mentioned.add(message.replyToMemberId);
   }
   if (everyone || mentioned.size === 0) return [...members];

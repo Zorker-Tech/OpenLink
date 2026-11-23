@@ -1,5 +1,5 @@
 import type { GroupDescription, GroupMember } from "../groups/group-chat.ts"
-import type { GroupOrchestrationRequest, GroupOrchestratorDeps } from "./group-chat-orchestrator-contracts.ts"
+import type { GroupMemberReply, GroupOrchestrationRequest, GroupOrchestratorDeps } from "./group-chat-orchestrator-contracts.ts"
 import { runGroupMemberTurn } from "./group-chat-member-turn.ts"
 import { runGroupMemberRounds } from "./group-chat-rounds.ts"
 
@@ -16,7 +16,7 @@ export class GroupChatOrchestrator {
     group: GroupDescription,
     member: GroupMember,
     members: readonly GroupMember[],
-  ): Promise<string[]> {
+  ): Promise<GroupMemberReply[]> {
     return runGroupMemberTurn(this.deps, group, member, members)
   }
 }

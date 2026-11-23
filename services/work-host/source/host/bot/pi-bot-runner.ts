@@ -13,7 +13,7 @@
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { PiWorkerClient, readJsonLines, type PiWorkerPromptInput } from "./pi-worker-client.ts";
-import { prepareBotWorkerAttachments, storeBotAttachment } from './bot-attachments.ts';
+import { prepareBotWorkerAttachments, storeBotAttachment, type BotGroupAttachmentAccess } from './bot-attachments.ts';
 import { readObjectReply, type FirstBotReplyContext } from './first-bot-reply.ts';
 import { isBotControlLabel, isSilentBotReply } from '../../shared/bot-delivery-text.ts';
 import type { RunnerUpdate } from "../runner/runner-turn-attempt.ts";
@@ -54,6 +54,7 @@ export interface PiBotRunStepOptions {
   /** A group member turn must not drive the member's own DM stream. */
   readonly groupMember?: boolean;
   readonly groupSystemPrompt?: string;
+  readonly groupAttachments?: BotGroupAttachmentAccess;
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
@@ -210,12 +211,18 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     }, options.totalTimeoutMs ?? DEFAULT_TOTAL_TIMEOUT_MS);
     totalTimer.unref?.();
 
+    const groupAttachments = groupMember ? options.groupAttachments : undefined;
+    const attachments = groupMember ? await groupAttachments?.read() : await prepareBotWorkerAttachments(binding.agentId, context.runOptions);
+    const groupFiles = groupAttachments?.available() === true;
+    const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
+      + (groupFiles ? ' Use SendFile for a file the user asks to share with this group.' : '');
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
-      ...(!groupMember ? { attachments: await prepareBotWorkerAttachments(binding.agentId, context.runOptions) } : {}),
+      ...((!groupMember || groupFiles) && attachments?.length ? { attachments } : {}),
+      ...(groupFiles ? { groupFiles: true } : {}),
       ...(options.manageBot ? { management: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
-      ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 1_790) ?? ''}\nSpeak to the group only by calling SendMessage with a useful public reply. Keep reasoning and drafts private. Stay silent when you have nothing new to add.` }
+      ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 2_047 - groupDelivery.length) ?? ''}\n${groupDelivery}` }
         : proactive || context.runOptions.hidden === true ? {} : { deliveryGuidance: deliveryGuidance(first) }),
     };
     const response = await client.prompt(promptInput, groupMember);
@@ -225,13 +232,15 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       for await (const event of readJsonLines(response.body)) {
         resetIdle();
         const type = typeof event.type === "string" ? event.type : "";
-        if (type === 'openlink_bot_management' && typeof event.id === 'string' && options.manageBot) {
+        if (type === 'openlink_bot_management' && typeof event.id === 'string' && (options.manageBot || groupAttachments)) {
           const parameters = recordOf(event.parameters);
           let result: Record<string, unknown> = { error: 'BOT_MANAGEMENT_CANCELLED' };
           if (parameters && !context.signal.aborted) {
-            if (parameters.kind === 'attachment' && !groupMember) {
+            if (parameters.kind === 'attachment') {
               try {
-                const file = await storeBotAttachment(binding.agentId, parameters);
+                if (groupMember && !groupAttachments?.canSend()) throw new Error('Group file delivery is unavailable');
+                const file = await storeBotAttachment(groupAttachments?.roomId ?? binding.agentId, parameters);
+                if (context.signal.aborted || (groupMember && !groupAttachments?.canSend())) throw new Error('File delivery was cancelled');
                 emit({ type: 'send-message', message: { type: 'attachment', url: file.path, file_name: file.name }, timestampMs: now(),
                   ...(typeof context.runOptions.ackToken === 'string' ? { ackToken: context.runOptions.ackToken } : {}) });
                 deliveredAttachment = true;
@@ -239,7 +248,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
               } catch {
                 result = { error: 'BOT_ATTACHMENT_WRITE_FAILED' };
               }
-            } else result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
+            } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
           }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });
           await client.resolveManagement(event.id, result, groupMember).catch(() => undefined);

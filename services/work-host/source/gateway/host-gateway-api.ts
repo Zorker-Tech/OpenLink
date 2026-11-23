@@ -11,7 +11,9 @@ import {
 } from "../shared/rpc/coordinator.ts";
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
-import { findBotAttachment, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
+import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
+import { readSlateGroupConfig } from "../host/groups/group-store.ts";
+import { resolveSlateAgentDir } from "../host/storage/agent-paths.ts";
 import { HOST_ACCOUNT_SLOT } from "../shared/send-acceptance.ts";
 
 export const HOST_CAPABILITIES = [
@@ -206,8 +208,14 @@ export function createHostGatewayApi(
         "unknown";
       const { attachmentUploads, ...messageArgs } = args;
       const isGroupRoom = call(transcript, "listAgentsSync")().find((agent: any) => agent.id === agentId)?.isGroup === true;
-      if (attachmentUploads !== undefined && (!acceptOnly || isGroupRoom || !ports.botRuntime?.readBinding(agentId))) {
-        throw new Error('Bot attachments require a provisioned direct conversation');
+      if (attachmentUploads !== undefined) {
+        const runtime = ports.botRuntime;
+        if (!acceptOnly || !runtime || !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) {
+          throw new Error('Bot attachments require a provisioned conversation');
+        }
+        const group = readSlateGroupConfig(resolveSlateAgentDir(agentId));
+        const allowed = group ? isBotAttachmentGroup(group) : !isGroupRoom && runtime.readBinding(agentId) != null;
+        if (!allowed) throw new Error('Bot attachments require a provisioned conversation');
       }
       const files = attachmentUploads === undefined ? undefined : await stageBotAttachmentUploads(agentId, attachmentUploads);
       call(observability, "reportMessageSent")({

@@ -318,7 +318,7 @@ export class SendPipeline {
           messageEntryId = entry.entry.id;
           echoes.push(entry);
         }
-        if (settings.queueUserTurn) messageEntryId ??= echoes[0]?.entry.id;
+        if (settings.queueUserTurn) messageEntryId ??= echoes.at(-1)?.entry.id;
         if (settings.queueUserTurn && (!durable || messageEntryId === undefined)) {
           throw new Error('The user message could not be stored');
         }

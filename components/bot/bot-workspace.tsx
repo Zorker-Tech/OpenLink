@@ -924,7 +924,7 @@ export function BotWorkspace({
     const content = draft.trim().slice(0, 10_000)
     if (!activeBot || !activeDetail?.runtimeReady) return
     const botId = activeBot.id
-    const files = activeBot.kind === 'bot' ? attachmentDrafts[botId] ?? [] : []
+    const files = attachmentDrafts[botId] ?? []
     if (!content && !files.length) return
     if (files.length > BOT_ATTACHMENT_LIMIT) {
       setError(t('最多添加 4 个附件，每个文件不超过 2 MiB。'))
@@ -1336,13 +1336,13 @@ export function BotWorkspace({
                     renderBotInteraction(activeBot.id, { ...question, status: 'pending' })
                   ))}
                   <AppComposer
-                    {...(activeBot.kind === 'bot' ? { attachments: {
+                    attachments={{
                       names: (attachmentDrafts[activeBot.id] ?? []).map(file => file.name),
                       pickLabel: t('添加附件'),
                       removeLabel: (name: string) => t('移除附件 {name}', { name }),
                       onAdd: (files: File[]) => addBotAttachments(activeBot.id, files),
                       onRemove: (index: number) => setAttachmentDrafts(current => ({ ...current, [activeBot.id]: (current[activeBot.id] ?? []).filter((_, position) => position !== index) })),
-                    } } : {})}
+                    }}
                     disabled={!activeDetail?.runtimeReady}
                     displayName={activeBot.name}
                     groupMembers={activeBot.kind === 'group' ? activeBot.members : undefined}

@@ -24,6 +24,7 @@ export interface PiWorkerPromptInput {
   readonly deliveryGuidance?: string;
   readonly connectorTools?: boolean;
   readonly management?: boolean;
+  readonly groupFiles?: boolean;
 }
 
 export class PiWorkerError extends Error {
@@ -84,6 +85,7 @@ export class PiWorkerClient {
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
           ...(input.connectorTools ? { connectorTools: true } : {}),
           ...(input.management ? { management: true } : {}),
+          ...(input.groupFiles ? { groupFiles: true } : {}),
           ...(input.attachments?.length ? { attachments: input.attachments } : input.images?.length ? { attachments: input.images } : {}),
         }),
         cache: "no-store",

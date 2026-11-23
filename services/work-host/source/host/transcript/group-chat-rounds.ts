@@ -1,5 +1,6 @@
 import {
   GROUP_MAX_MEMBER_TURNS,
+  GROUP_MAX_MESSAGES_PER_TURN,
   GROUP_MAX_ROUNDS,
   orderRoundSpeakers,
   resolveResponders,
@@ -29,7 +30,7 @@ export async function runGroupMemberRounds(
       const member = memberById.get(memberId)
       if (member == null) continue
 
-      const messages = await runGroupMemberTurn(dependencies, request.group, member, members)
+      const messages = await runGroupMemberTurn(dependencies, request.group, member, members, Math.min(GROUP_MAX_MESSAGES_PER_TURN, GROUP_MAX_MEMBER_TURNS - sentCount))
       if (!dependencies.isCurrent()) return
       let reachedConversationLimit = false
       for (const message of messages) {

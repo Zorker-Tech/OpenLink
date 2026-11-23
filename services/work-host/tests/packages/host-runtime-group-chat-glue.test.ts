@@ -393,6 +393,24 @@ describe("running a room's turn", () => {
     assert.equal((world1.named("appendEntry").at(-1)?.args[0] as { replyTo?: string }).replyTo, "current");
   });
 
+  it("keeps the complete queued file batch after a member's earlier reply", () => {
+    const dirs = agentsDir();
+    const groupDir = dirs.group("group", ["member"]);
+    writeSlateGroupConfig(groupDir, { version: GROUP_CONFIG_VERSION, memberIds: ["member"], externalId: "workspace-group" });
+    const member = { id: "member", name: "Member", description: "" };
+    const entries = [
+      { id: "prior-input", kind: "message", role: "user", content: "First" },
+      { id: "file-one", kind: "user-attachment", file_path: "/group/first.txt", batchId: "batch" },
+      { id: "file-two", kind: "user-attachment", file_path: "/group/second.txt", batchId: "batch" },
+      { id: "prior-answer", kind: "send-message", author: member, message: { type: "text", content: "Earlier answer" } },
+      { id: "future-file", kind: "user-attachment", file_path: "/group/later.txt", batchId: "future" },
+    ];
+    const world1 = world({ directories: { group: groupDir }, entries });
+    const room = fakeSession("group", groupDir, entries as never);
+    const turn = world1.glue.groupOrchestratorDeps(room, 1, undefined, "user", undefined, "file-two");
+    assert.deepEqual(turn.readHistory().map(entry => entry.id), ["prior-input", "prior-answer", "file-one", "file-two"]);
+  });
+
   it("keeps a member’s private draft out of the room and collects only its explicit reply", async () => {
     const dirs = agentsDir();
     const groupDir = dirs.group("group-1", ["member-1"]);

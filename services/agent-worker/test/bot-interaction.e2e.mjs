@@ -13,7 +13,8 @@ const fields = [
   { id: 'stage', label: 'Stage', kind: 'select', options: ['Draft', 'Review'], required: true },
 ]
 const vault = process.argv.includes('--vault')
-const attachment = process.argv.includes('--attachment')
+const groupAttachment = process.argv.includes('--group-attachment')
+const attachment = groupAttachment || process.argv.includes('--attachment')
 const uploadId = randomUUID()
 const inputBytes = Buffer.from('A project note.')
 const outputBytes = 'A deliverable.'
@@ -34,6 +35,10 @@ const model = createServer((request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
+    if (groupAttachment) {
+      assert(body.tools.some(tool => tool.function?.name === 'SendFile'))
+      assert(!body.tools.some(tool => ['AskUser', 'RequestVaultLogin'].includes(tool.function?.name)))
+    }
     resumed = body.messages.some(message => message.role === 'tool' && (attachment
       ? String(message.content).includes('File attached.')
       : vault ? String(message.content).includes('"status":"saved"')
@@ -101,8 +106,9 @@ try {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(12_000),
   })
-  const response = await post('/v1/events', attachment ? {
+  const response = await post(groupAttachment ? '/v1/group/events' : '/v1/events', attachment ? {
     message: 'Read the note and send me output.txt.',
+    ...(groupAttachment ? { groupFiles: true } : {}),
     attachments: [{ type: 'file', uploadId, batchId: randomUUID(), filename: 'note.txt', mediaType: 'text/plain',
       sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') }],
   } : { message: vault ? 'Let me save this website login.' : 'Ask for project details in a form.' })
@@ -137,15 +143,15 @@ try {
         asked = true
         assert.equal(event.parameters.filename, 'output.txt')
         assert.equal(Buffer.from(event.parameters.contentBase64, 'base64').toString(), outputBytes)
-        const accepted = await post('/v1/management/resolve', { id: event.id, result: { attached: true } })
+        const accepted = await post(groupAttachment ? '/v1/group/management/resolve' : '/v1/management/resolve', { id: event.id, result: { attached: true } })
         assert(accepted.ok)
         answered = true
       }
     }
   }
-  assert(asked && answered && resumed, 'Expected the same model turn to resume with the submitted form')
+  assert(asked && answered && resumed, 'Expected the model turn to resume after tool delivery')
   if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
-  console.log(attachment ? 'Pi attachment transport and SendFile passed.' : vault ? 'Pi vault request and receipt-only continuation passed.' : 'Pi form request, validation, and continuation passed.')
+  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : vault ? 'Pi vault request and receipt-only continuation passed.' : 'Pi form request, validation, and continuation passed.')
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])

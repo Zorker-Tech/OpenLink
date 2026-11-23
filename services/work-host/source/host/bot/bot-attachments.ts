@@ -6,11 +6,24 @@ import { fileURLToPath } from 'node:url'
 import { getAgentMediaStoreRoots } from '../attachments/attachment-paths.ts'
 import { ingestAttachmentBytes } from '../attachments/attachments-service.ts'
 import { resolveSlateAgentDir } from '../storage/agent-paths.ts'
+import type { SlateGroupConfig } from '../groups/group-store.ts'
 import { record } from './bot-connector-store.ts'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const MAX_ENCODED = Math.ceil(MAX_BYTES / 3) * 4
 const images = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' } as Record<string, string>
+
+export type BotGroupAttachment = { type: 'attachment'; url: string; file_name: string }
+export type BotGroupAttachmentAccess = {
+  roomId: string
+  available: () => boolean
+  canSend: () => boolean
+  read: () => ReturnType<typeof prepareBotGroupAttachments>
+}
+
+export function isBotAttachmentGroup(config: SlateGroupConfig | null): config is SlateGroupConfig {
+  return config?.externalId != null && config.sharedRoomId == null && !config.remoteMembers?.length
+}
 
 function filename(value: unknown): string | null {
   return typeof value === 'string' && value.trim() && value.length <= 240 && value !== '.' && value !== '..' && !/[/\\\u0000-\u001f\u007f]/.test(value) ? value : null
@@ -64,19 +77,47 @@ async function readBotAttachment(agentId: string, path: string): Promise<Buffer 
   }
 }
 
-export async function findBotAttachment(agentId: string, entries: unknown, entryId: string) {
-  if (!Array.isArray(entries)) return null
-  const entry = entries.map(record).find(candidate => candidate.id === entryId)
+export function botAttachmentReference(value: unknown) {
+  const entry = record(value)
   const message = record(entry?.message)
   const source = entry?.kind === 'user-attachment' ? entry.file_path
     : entry?.kind === 'send-message' && ['attachment', 'image', 'video'].includes(String(message.type)) ? message.url : undefined
   if (typeof source !== 'string') return null
   let path: string
   try { path = source.startsWith('file://') ? fileURLToPath(source) : source } catch { return null }
+  const name = filename(entry.kind === 'user-attachment' ? entry.file_name : message.file_name) ?? basename(path)
+  return { path, name }
+}
+
+export async function findBotAttachment(agentId: string, entries: unknown, entryId: string) {
+  if (!Array.isArray(entries)) return null
+  const reference = botAttachmentReference(entries.find(entry => record(entry).id === entryId))
+  if (!reference) return null
+  const { path, name } = reference
   const data = await readBotAttachment(agentId, path)
   if (!data) return null
-  const name = filename(entry?.kind === 'user-attachment' ? entry?.file_name : message.file_name) ?? basename(path)
   return { filename: name, contentBase64: data.toString('base64'), mediaType: images[extname(path).toLowerCase()] ?? 'application/octet-stream' }
+}
+
+function toWorkerAttachment(path: string, name: string, data: Buffer, batchId: string) {
+  const imageType = images[extname(path).toLowerCase()]
+  const contentBase64 = data.toString('base64')
+  if (imageType) return { type: 'image' as const, filename: name, mediaType: imageType, url: `data:${imageType};base64,${contentBase64}` }
+  return {
+    type: 'file' as const, uploadId: randomUUID(), batchId, filename: name, mediaType: 'application/octet-stream',
+    sizeBytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), contentBase64,
+  }
+}
+
+export async function prepareBotGroupAttachments(roomId: string, entries: readonly unknown[]) {
+  const batchId = randomUUID()
+  const files = await Promise.all(entries.slice(-4).map(async entry => {
+    const reference = botAttachmentReference(entry)
+    if (!reference) return null
+    const data = await readBotAttachment(roomId, reference.path)
+    return data ? toWorkerAttachment(reference.path, reference.name, data, batchId) : null
+  }))
+  return files.filter(file => file !== null)
 }
 
 export async function prepareBotWorkerAttachments(agentId: string, options: {
@@ -97,12 +138,6 @@ export async function prepareBotWorkerAttachments(agentId: string, options: {
     const data = await readBotAttachment(agentId, source)
     if (!data) throw new Error('The Bot attachment could not be loaded')
     const name = filename(options.attachmentNames?.get(source)) ?? basename(source)
-    const imageType = images[extname(source).toLowerCase()]
-    const contentBase64 = data.toString('base64')
-    if (imageType) return { type: 'image' as const, filename: name, mediaType: imageType, url: `data:${imageType};base64,${contentBase64}` }
-    return {
-      type: 'file' as const, uploadId: randomUUID(), batchId, filename: name, mediaType: 'application/octet-stream',
-      sizeBytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), contentBase64,
-    }
+    return toWorkerAttachment(source, name, data, batchId)
   }))
 }

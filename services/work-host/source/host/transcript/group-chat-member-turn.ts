@@ -1,5 +1,6 @@
 import {
   GROUP_MAX_MESSAGES_PER_TURN,
+  GROUP_PROMPT_HISTORY_LIMIT,
   SHARED_ROOM_HISTORY_LIMIT,
   buildGroupMemberSystemPrompt,
   buildGroupTurnPrompt,
@@ -8,34 +9,36 @@ import {
   type GroupDescription,
   type GroupMember,
 } from "../groups/group-chat.ts"
-import type { GroupOrchestratorDeps } from "./group-chat-orchestrator-contracts.ts"
+import type { GroupMemberReply, GroupOrchestratorDeps } from "./group-chat-orchestrator-contracts.ts"
 
 export async function runGroupMemberTurn(
   dependencies: GroupOrchestratorDeps,
   group: GroupDescription,
   member: GroupMember,
   members: readonly GroupMember[],
-): Promise<string[]> {
+  maxReplies = GROUP_MAX_MESSAGES_PER_TURN,
+): Promise<GroupMemberReply[]> {
   const peers = members.filter((candidate) => candidate.id !== member.id)
   const history = dependencies.readHistory()
   const newMessages = dependencies.isSharedRoom === true
     ? history.slice(-SHARED_ROOM_HISTORY_LIMIT)
     : messagesSinceMemberLastSpoke(history, member.id)
+  const attachmentEntryIds = newMessages.slice(-GROUP_PROMPT_HISTORY_LIMIT).flatMap(message => message.attachment && message.id ? [message.id] : [])
   const responses = await dependencies.runMemberTurn({
     member,
     systemPrompt: buildGroupMemberSystemPrompt(member, group, peers, {
       isSharedRoom: dependencies.isSharedRoom === true,
     }),
     prompt: buildGroupTurnPrompt({ member, group, peers, newMessages }),
+    maxReplies,
+    ...(attachmentEntryIds.length ? { attachmentEntryIds } : {}),
   })
 
-  const delivered: string[] = []
+  const delivered: GroupMemberReply[] = []
   for (const response of responses) {
-    if (isPassContent(response)) continue
-    const text = response.trim()
-    if (text.length === 0) continue
-    delivered.push(text)
-    if (delivered.length >= GROUP_MAX_MESSAGES_PER_TURN) break
+    if (typeof response === 'string' && isPassContent(response)) continue
+    delivered.push(typeof response === 'string' ? response.trim() : response)
+    if (delivered.length >= maxReplies) break
   }
   return delivered
 }
