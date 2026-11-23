@@ -466,6 +466,7 @@ export function toWorkHostEntry(entry: BotTranscriptEntry): Record<string, unkno
           ...(entry.confirmation.inputKind ? { method: entry.confirmation.inputKind } : {}),
           ...(entry.confirmation.fields ? { fields: entry.confirmation.fields } : {}),
           ...(entry.confirmation.placeholder ? { placeholder: entry.confirmation.placeholder } : {}),
+          ...(entry.confirmation.vaultOrigin ? { origin: entry.confirmation.vaultOrigin } : {}),
         },
       },
       timestampMs: at,

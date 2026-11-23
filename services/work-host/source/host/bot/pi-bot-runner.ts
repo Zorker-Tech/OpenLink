@@ -24,7 +24,7 @@ type RunStepContext = Parameters<RunnerStep>[1];
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 60 * 60_000;
 const ABORT_GRACE_MS = 5_000;
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form"]);
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form", "vault-login"]);
 const BOT_DELIVERY_GUIDANCE = [
   'Use SendMessage promptly when you have a useful first response. Answer simple questions directly and respond naturally to greetings.',
   'For a longer task, start with the actual request and a concrete first step or a focused question. Avoid generic acknowledgements and claims about work you have not done.',
@@ -464,6 +464,7 @@ function emitExtensionUiCard(
     : undefined;
   const placeholder = typeof event.placeholder === "string" ? event.placeholder : undefined;
   const fields = method === "form" && Array.isArray(event.fields) ? event.fields.slice(0, 8) : undefined;
+  const origin = method === "vault-login" && typeof event.origin === "string" ? event.origin : undefined;
   emit({
     type: "send-message",
     message: {
@@ -477,6 +478,7 @@ function emitExtensionUiCard(
         ...(options === undefined || options.length === 0 ? {} : { options }),
         ...(placeholder === undefined ? {} : { placeholder }),
         ...(fields === undefined ? {} : { fields }),
+        ...(origin === undefined ? {} : { origin }),
       },
     },
     timestampMs: now(),

@@ -123,6 +123,14 @@ export function configureAccountVault(userId: string, input: Record<string, unkn
   return request<{ logins?: VaultLogin[]; error?: string }>('configureAccountVault', { ...input, userId }, { timeoutMs: 10_000 })
 }
 
+export function submitBotVaultLogin(input: {
+  agentId: string; botId: string; userId: string; workspaceId: string; id: string; username: string; password: string
+}) {
+  return request<{ outcome: 'saved' | 'invalid' | 'unavailable' | 'busy' | 'closed'; resumed?: boolean }>(
+    'submitBotVaultLogin', input, { timeoutMs: 25_000 },
+  )
+}
+
 export function receiveBotConnectorEvent(input: Record<string, unknown>) {
   return request<{ outcome: 'accepted' | 'ignored' | 'challenge' | 'unauthorized' | 'unavailable'; challenge?: string }>(
     'receiveBotConnectorEvent', input, { timeoutMs: 12_000 },

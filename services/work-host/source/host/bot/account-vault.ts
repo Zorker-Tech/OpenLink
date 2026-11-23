@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { EncryptedStateStore, record } from './bot-connector-store.ts'
 
@@ -31,7 +31,11 @@ export class AccountVault {
     this.encrypted = new EncryptedStateStore(join(path, 'vault.key'))
   }
 
-  configure(input: unknown) {
+  requestLoginId(botId: string, requestId: string): string {
+    return `request-${createHash('sha256').update(botId).update('\0').update(requestId).digest('hex')}`
+  }
+
+  configure(input: unknown, requestLoginId?: string) {
     const args = record(input)
     if (typeof args.userId !== 'string' || !UUID.test(args.userId)) return { error: 'INVALID_VAULT_REQUEST' }
     const owner = args.userId.toLowerCase()
@@ -49,6 +53,7 @@ export class AccountVault {
       return { logins: project(next) }
     }
     if (args.action !== 'save') return { error: 'INVALID_VAULT_REQUEST' }
+    if (requestLoginId && current.some(item => item.id === requestLoginId)) return { logins: project(current) }
     if (args.id !== undefined && !previous) return { error: 'VAULT_LOGIN_NOT_FOUND' }
     const name = typeof args.name === 'string' && args.name.length <= 150 ? args.name.trim() : ''
     const origin = loginOrigin(args.origin)
@@ -57,7 +62,7 @@ export class AccountVault {
     const password = args.password === undefined ? existingPassword : args.password
     if (!name || !origin || username === null || typeof password !== 'string' || !password.length || password.length > 4096) return { error: 'INVALID_VAULT_LOGIN' }
 
-    const login: Login = { id: previous?.id ?? randomUUID(), name, origin, username, password, updatedAt: Date.now() }
+    const login: Login = { id: previous?.id ?? requestLoginId ?? randomUUID(), name, origin, username, password, updatedAt: Date.now() }
     const next = [login, ...current.filter(item => item.id !== login.id)]
     this.encrypted.write(file, scope, next)
     return { logins: project(next) }

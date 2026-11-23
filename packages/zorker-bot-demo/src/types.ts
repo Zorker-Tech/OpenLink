@@ -113,9 +113,10 @@ export type ConfirmationEntry = {
     title: string
     message?: string
     options?: string[]
-    inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form'
+    inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form' | 'vault-login'
     fields?: ConfirmationField[]
     placeholder?: string
+    vaultOrigin?: string
     status: 'pending' | 'answered'
   }
 }

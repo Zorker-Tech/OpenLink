@@ -26,7 +26,7 @@ function confirmationOptions(value: unknown): string[] | undefined {
 
 export function parseBotQuestionWidget(card: Record<string, unknown>): BotConfirmationRequest | null {
   if (card.kind !== 'bot-question' || typeof card.id !== 'string' || !BOT_CONFIRMATION_ID_PATTERN.test(card.id)) return null
-  const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor' || card.method === 'form'
+  const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor' || card.method === 'form' || card.method === 'vault-login'
     ? card.method : undefined
   const fields: ConfirmationField[] = []
   if (method === 'form') {
@@ -47,11 +47,21 @@ export function parseBotQuestionWidget(card: Record<string, unknown>): BotConfir
   const options = confirmationOptions(card.options)
   const placeholder = boundedText(card.placeholder, 300)
   if (method === 'select' && !options?.length) return null
+  let vaultOrigin: string | undefined
+  if (method === 'vault-login') {
+    try {
+      if (typeof card.origin !== 'string' || card.origin.length > 2048) return null
+      const url = new URL(card.origin)
+      if (url.protocol !== 'https:' || url.origin !== card.origin) return null
+      vaultOrigin = url.origin
+    } catch { return null }
+  }
   return {
     id: card.id,
     title: boundedText(card.title, 300) || 'Confirmation needed',
     ...(message ? { message } : {}), ...(options ? { options } : {}), ...(placeholder ? { placeholder } : {}),
     ...(method ? { inputKind: method } : {}), ...(fields.length ? { fields } : {}),
+    ...(vaultOrigin ? { vaultOrigin } : {}),
     confirmationKind: method === 'confirm' ? 'approval' : 'question',
   }
 }

@@ -10,3 +10,4 @@ description: Resume a requested workflow through an approved login or identity h
 3. Before resuming, check the actual signed-in account, active workspace or tenant, and expected page. Do not claim authorization before a supported read verifies it. Close or leave alternate account sessions as agreed.
 4. On denied access, expired approval, or platform restriction, keep the task state. Report the actual blocker and avoid switching sessions, accounts, network identities or tool surfaces to get around it.
 5. Confirm continued scope separately when the authenticated task involves sending, publishing, payment or administrative changes.
+6. When the user asks to save a website login, use `RequestVaultLogin` for the verified HTTPS origin if available. Let the user enter the login in the secure card. The tool returns a receipt. A receipt means the login was stored in the vault and does not establish sign-in or authorize use of the credentials.

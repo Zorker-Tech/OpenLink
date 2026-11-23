@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { pendingBotConfirmations, pendingBotConfirmationsFromWorkHostEntries } from '../../lib/bot-confirmations.ts'
+import { parseBotQuestionWidget, pendingBotConfirmations, pendingBotConfirmationsFromWorkHostEntries } from '../../lib/bot-confirmations.ts'
 import { normalizeWorkHostTranscript, BotEventAccumulator } from '../../lib/bot-transcript.ts'
 
 function confirmation(id, overrides = {}) {
@@ -101,4 +101,13 @@ test('a multi-field form survives normalization and closes on a durable resoluti
   assert.equal(normalizeWorkHostTranscript([entry, {
     id: 'resolved-form', kind: 'event', event: { type: 'confirmation-resolved', extensionUiId: 'dialog-form' }, timestampMs: 2,
   }])[0].confirmation.status, 'answered')
+})
+
+test('vault question projection keeps the origin and excludes credential values', () => {
+  const card = { kind: 'bot-question', id: 'vault-one', method: 'vault-login', title: 'Example', origin: 'https://example.com' }
+  assert.deepEqual(parseBotQuestionWidget({ ...card, password: 'fixture-value' }), {
+    id: 'vault-one', title: 'Example', inputKind: 'vault-login', vaultOrigin: 'https://example.com', confirmationKind: 'question',
+  })
+  assert.equal(parseBotQuestionWidget({ ...card, origin: 'https://example.com/login' }), null)
+  assert.equal(parseBotQuestionWidget({ ...card, origin: 'http://example.com' }), null)
 })

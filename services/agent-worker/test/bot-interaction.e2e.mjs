@@ -12,6 +12,7 @@ const fields = [
   { id: 'project', label: 'Project', kind: 'text', required: true },
   { id: 'stage', label: 'Stage', kind: 'select', options: ['Draft', 'Review'], required: true },
 ]
+const vault = process.argv.includes('--vault')
 
 async function listen(server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -29,10 +30,14 @@ const model = createServer((request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
-    resumed = body.messages.some(message => message.role === 'tool' && String(message.content).includes('Launch plan') && String(message.content).includes('Review'))
+    resumed = body.messages.some(message => message.role === 'tool' && (vault
+      ? String(message.content).includes('"status":"saved"')
+      : String(message.content).includes('Launch plan') && String(message.content).includes('Review')))
     const call = {
       index: 0, id: 'call_form_fixture', type: 'function',
-      function: { name: 'AskUser', arguments: JSON.stringify({ title: 'Project details', mode: 'form', fields }) },
+      function: vault
+        ? { name: 'RequestVaultLogin', arguments: JSON.stringify({ name: 'Example', origin: 'https://example.com' }) }
+        : { name: 'AskUser', arguments: JSON.stringify({ title: 'Project details', mode: 'form', fields }) },
     }
     const template = { id: 'fixture', object: 'chat.completion.chunk', created: 1, model: 'fixture' }
     const first = resumed ? { role: 'assistant', content: 'I received the form.' } : { role: 'assistant', tool_calls: [call] }
@@ -89,7 +94,7 @@ try {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(12_000),
   })
-  const response = await post('/v1/events', { message: 'Ask for project details in a form.' })
+  const response = await post('/v1/events', { message: vault ? 'Let me save this website login.' : 'Ask for project details in a form.' })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -100,12 +105,17 @@ try {
     for (const line of lines) {
       if (!line) continue
       const event = JSON.parse(line)
-      if (event.type === 'extension_ui_request' && event.method === 'form') {
+      if (event.type === 'extension_ui_request' && event.method === (vault ? 'vault-login' : 'form')) {
         asked = true
-        assert.deepEqual(event.fields, fields)
-        const invalid = await post('/v1/extension-ui-response', { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Invalid' }) })
+        if (vault) assert.equal(event.origin, 'https://example.com')
+        else assert.deepEqual(event.fields, fields)
+        const invalid = await post('/v1/extension-ui-response', vault
+          ? { id: event.id, confirmed: true }
+          : { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Invalid' }) })
         assert.equal(invalid.status, 400)
-        const valid = await post('/v1/extension-ui-response', { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Review' }) })
+        const valid = await post('/v1/extension-ui-response', vault
+          ? { id: event.id, vaultSaved: true }
+          : { id: event.id, value: JSON.stringify({ project: 'Launch plan', stage: 'Review' }) })
         assert(valid.ok)
       }
       if (event.type === 'openlink_confirmation_resolved') {
@@ -115,7 +125,7 @@ try {
     }
   }
   assert(asked && answered && resumed, 'Expected the same model turn to resume with the submitted form')
-  console.log('Pi form request, validation, and continuation passed.')
+  console.log(vault ? 'Pi vault request and receipt-only continuation passed.' : 'Pi form request, validation, and continuation passed.')
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])

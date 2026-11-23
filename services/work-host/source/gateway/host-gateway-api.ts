@@ -10,6 +10,7 @@ import {
   parseCoordinatorTranscriptWindowRequest,
 } from "../shared/rpc/coordinator.ts";
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
+import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
 import { HOST_ACCOUNT_SLOT } from "../shared/send-acceptance.ts";
 
 export const HOST_CAPABILITIES = [
@@ -785,6 +786,7 @@ export function createHostGatewayApi(
       if (!ports.botRuntime?.accountVault) throw new Error('Account vault is unavailable');
       return ports.botRuntime.accountVault.configure(args);
     },
+    submitBotVaultLogin: botVaultSubmission(ports.botRuntime, { read: (agentId) => call(transcript, "getAgentTranscript")(agentId) }),
     receiveBotConnectorEvent: async (args: { agentId?: string; botId?: string }) => {
       const runtime = ports.botRuntime;
       if (!runtime?.connectors || typeof args?.agentId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(args.agentId)) {

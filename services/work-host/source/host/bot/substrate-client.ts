@@ -225,7 +225,7 @@ export async function releaseBotSubstrate(input: {
 /** Answer a waiting Pi extension dialog through the Bot's own worker. */
 export async function respondBotWorkerExtensionUi(
   binding: BotRuntimeBinding,
-  response: { readonly id: string; readonly confirmed?: boolean; readonly value?: string; readonly cancelled?: true },
+  response: { readonly id: string; readonly confirmed?: boolean; readonly value?: string; readonly cancelled?: true; readonly vaultSaved?: true },
 ): Promise<void> {
   let result: Response;
   try {

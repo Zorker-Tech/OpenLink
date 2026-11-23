@@ -16,7 +16,7 @@ import {
 } from '@zorker/bot-demo/app'
 import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
-import { BotInteractionCard } from '@/components/bot/bot-interaction-card'
+import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
 import { BotMarkdown, BotPrompt } from '@/components/bot/bot-markdown'
@@ -871,23 +871,27 @@ export function BotWorkspace({
       const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null
       throw new Error(friendlyRuntimeError(payload?.error?.message || 'CONFIRMATION_FAILED'))
     }
-    setDetails((previous) => {
-      const detail = previous[botId]
-      if (!detail) return previous
-      return {
-        ...previous,
-        [botId]: {
-          ...detail,
-          transcript: detail.transcript.map((entry) => (
-            entry.kind === 'confirmation' && entry.confirmation.id === confirmationId
-              ? { ...entry, confirmation: { ...entry.confirmation, status: 'answered' as const } }
-              : entry
-          )),
-          pendingConfirmations: detail.pendingConfirmations.filter((request) => request.id !== confirmationId),
-        },
-      }
+    applyUpdate(botId, { type: 'confirmation-resolved', id: confirmationId })
+  }, [applyUpdate])
+
+  const saveBotVaultLogin = useCallback(async (botId: string, id: string, username: string, password: string) => {
+    const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/vault-answer`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+      body: JSON.stringify({ id, username, password }),
     })
-  }, [])
+    const result = await response.json().catch(() => null) as { saved?: boolean; resumed?: boolean } | null
+    if (!response.ok || !result?.saved) throw new Error('VAULT_SAVE_FAILED')
+    applyUpdate(botId, { type: 'confirmation-resolved', id })
+    return { resumed: result.resumed === true }
+  }, [applyUpdate])
+
+  const renderBotInteraction = (botId: string, question: Extract<TranscriptEntry, { kind: 'confirmation' }>['confirmation']) => {
+    const onResolve = (id: string, approved: boolean, value?: string) => resolveBotConfirmation(botId, id, approved, value)
+    if (question.inputKind === 'vault-login') {
+      return <BotVaultLoginCard key={question.id} question={question} onResolve={onResolve} onSave={(id, username, password) => saveBotVaultLogin(botId, id, username, password)} />
+    }
+    return <BotInteractionCard key={question.id} question={question} onResolve={onResolve} />
+  }
 
   const sendMessage = useCallback(() => {
     const content = draft.trim().slice(0, 10_000)
@@ -1199,7 +1203,7 @@ export function BotWorkspace({
                       </div>
                     ) : null}
                     <AppTranscript
-                      renderConfirmation={(entry) => <BotInteractionCard key={entry.confirmation.id} question={entry.confirmation} onResolve={(id, approved, value) => resolveBotConfirmation(activeBot.id, id, approved, value)} />}
+                      renderConfirmation={(entry) => renderBotInteraction(activeBot.id, entry.confirmation)}
                       assetBase={ASSET_BASE}
                       cardStatus="done"
                       displayName={activeBot.name}
@@ -1292,7 +1296,7 @@ export function BotWorkspace({
                     </button>
                   ) : null}
                   {activeConfirmations.filter(question => !activeTranscript.some(entry => entry.kind === 'confirmation' && entry.confirmation.id === question.id)).map(question => (
-                    <BotInteractionCard key={question.id} question={{ ...question, status: 'pending' }} onResolve={(id, approved, value) => resolveBotConfirmation(activeBot.id, id, approved, value)} />
+                    renderBotInteraction(activeBot.id, { ...question, status: 'pending' })
                   ))}
                   <AppComposer
                     disabled={!activeDetail?.runtimeReady}

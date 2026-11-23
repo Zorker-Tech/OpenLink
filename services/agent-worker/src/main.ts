@@ -76,9 +76,11 @@ interface AgentExtensionUiResponse {
   confirmed?: boolean
   value?: string
   cancelled?: true
+  vaultSaved?: true
 }
 
 interface PendingExtensionUiRequest {
+  vault: boolean
   resolve(response: AgentExtensionUiResponse): void
   cancel(): void
 }
@@ -353,18 +355,19 @@ async function readExtensionUiResponse(request: IncomingMessage): Promise<AgentE
   const confirmed = body.confirmed
   const value = body.value
   const cancelled = body.cancelled
+  const vaultSaved = body.vaultSaved
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(id)) throw new Error('Extension UI response id is invalid')
   if (confirmed !== undefined && typeof confirmed !== 'boolean') throw new Error('Extension UI confirmation is invalid')
   if (value !== undefined && (typeof value !== 'string' || value.length > 100_000)) throw new Error('Extension UI value is invalid')
   if (cancelled !== undefined && cancelled !== true) throw new Error('Extension UI cancellation is invalid')
-  if (cancelled === true && (confirmed !== undefined || value !== undefined)) throw new Error('Extension UI response is ambiguous')
-  if (confirmed === undefined && value === undefined && cancelled !== true) throw new Error('Extension UI response has no value')
-  if (confirmed !== undefined && value !== undefined) throw new Error('Extension UI response is ambiguous')
+  if (vaultSaved !== undefined && vaultSaved !== true) throw new Error('Extension UI receipt is invalid')
+  if ([confirmed, value, cancelled, vaultSaved].filter(item => item !== undefined).length !== 1) throw new Error('Supply exactly one extension UI response')
   return {
     id,
     ...(confirmed !== undefined ? { confirmed } : {}),
     ...(value !== undefined ? { value } : {}),
     ...(cancelled === true ? { cancelled: true } : {}),
+    ...(vaultSaved === true ? { vaultSaved: true } : {}),
   }
 }
 
@@ -942,6 +945,7 @@ class SdkAgentRuntime {
     if (!pending || !this.activeResponse || this.activeResponse.writableEnded) {
       throw new Error('No active extension UI request matches this response')
     }
+    if (!response.cancelled && pending.vault !== (response.vaultSaved === true)) throw new Error('This response does not match the requested input surface')
     pending.resolve(response)
     this.writeFrame({ type: 'openlink_confirmation_resolved', id: response.id, ...(response.cancelled ? { cancelled: true } : {}) })
   }
@@ -992,6 +996,7 @@ class SdkAgentRuntime {
       signal?.addEventListener('abort', onAbort, { once: true })
       if (options?.timeout && options.timeout > 0) timeout = setTimeout(onAbort, options.timeout)
       this.pendingUi.set(id, {
+        vault: request.method === 'vault-login',
         resolve: (uiResponse) => finish(parse(uiResponse)),
         cancel: onAbort,
       })
@@ -1167,6 +1172,22 @@ class SdkAgentRuntime {
               question, { signal }, null, response => parseBotAnswer(parameters, response),
             )
             const result = answer === null ? { status: 'dismissed' } : { status: 'answered', answer }
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+          },
+        }), defineTool({
+          name: 'RequestVaultLogin',
+          label: 'Request secure login storage',
+          description: 'Offer a secure card to save a website login in the user’s account vault. Ask only when the user wants to save a login. Supply the site’s HTTPS origin. The user enters the login in the card. The result reports storage status and contains no credentials.',
+          parameters: Type.Object({
+            name: Type.String({ minLength: 1, maxLength: 150 }),
+            origin: Type.String({ minLength: 1, maxLength: 2048 }),
+          }),
+          execute: async (_id, parameters: { name: string; origin: string }, signal) => {
+            const origin = new URL(parameters.origin)
+            const title = parameters.name.trim()
+            if (!title || origin.protocol !== 'https:' || origin.username || origin.password || origin.href !== `${origin.origin}/`) throw new Error('Supply a name and the exact HTTPS origin')
+            const saved = await this.requestUi({ method: 'vault-login', title, origin: origin.origin }, { signal }, false, response => response.vaultSaved === true)
+            const result = { status: saved ? 'saved' : 'dismissed' }
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
           },
         })] : []),
