@@ -777,6 +777,30 @@ export function createHostGatewayApi(
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
       return ports.botRuntime.respondExtensionUi(args);
     },
+    configureBotConnectors: (args: unknown) => {
+      if (!ports.botRuntime?.connectors) throw new Error('Bot connectors are unavailable');
+      return ports.botRuntime.connectors.configure(args);
+    },
+    receiveBotConnectorEvent: async (args: { agentId?: string; botId?: string }) => {
+      const runtime = ports.botRuntime;
+      if (!runtime?.connectors || typeof args?.agentId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(args.agentId)) {
+        return { outcome: 'unauthorized' };
+      }
+      const delivery = runtime.connectors.incoming(args.agentId, args);
+      if (delivery.outcome !== 'event') return delivery;
+      const binding = runtime.readBinding(args.agentId);
+      if (!binding || binding.botId !== args.botId) return { outcome: 'unavailable' };
+      const clientNonce = `connector-${args.agentId}-${delivery.nonce}`;
+      const lookup = () => call(transcript, 'promptAcceptanceStatus')({ accountSlot: HOST_ACCOUNT_SLOT, clientNonce });
+      if (lookup().record?.status !== 'accepted') {
+        await call(transcript, 'sendPrompt')(delivery.prompt, {
+          agentId: args.agentId, clientNonce, externalChannel: delivery.provider,
+          directAddressedAcceptance: true, queueUserTurn: true,
+        });
+      }
+      const receipt = lookup();
+      return { outcome: receipt.record?.agentId === args.agentId && receipt.record?.status === 'accepted' ? 'accepted' : 'unavailable' };
+    },
     getInspirationState: (args: any) =>
       call(transcript, "getInspirationState")(args.id),
     setInspirationConfig: (args: any) =>

@@ -98,6 +98,7 @@ export interface UserMessageOptions {
   batchId?: string
   branched?: boolean
   clientNonce?: string
+  channel?: string
 }
 
 /** The composition time of a message, when it is a usable time at all. */
@@ -128,6 +129,7 @@ export function createUserMessage(id: string, content: string, settings: UserMes
     timestampMs: composedAtMs ?? Date.now(),
     ...optionalEntry("replyTo", settings.replyTo),
     ...optionalEntry("batchId", settings.batchId),
+    ...optionalEntry("channel", settings.channel),
     ...(settings.branched === true ? { branched: true } : {}),
     ...(nonceOf(settings.clientNonce) != null ? { clientNonce: settings.clientNonce } : {}),
     ...(composedAtMs == null ? {} : { sentWhileOfflineAtMs: composedAtMs }),

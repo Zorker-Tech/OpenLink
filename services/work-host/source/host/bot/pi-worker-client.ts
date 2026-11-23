@@ -20,6 +20,7 @@ export interface PiWorkerPromptInput {
   readonly message: string;
   readonly images?: ReadonlyArray<{ readonly type: "image"; readonly data: string; readonly mimeType: string }>;
   readonly deliveryGuidance?: string;
+  readonly connectorTools?: boolean;
   readonly management?: boolean;
 }
 
@@ -79,6 +80,7 @@ export class PiWorkerClient {
         body: JSON.stringify({
           message: input.message,
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
+          ...(input.connectorTools ? { connectorTools: true } : {}),
           ...(input.management ? { management: true } : {}),
           ...(input.images === undefined || input.images.length === 0 ? {} : { attachments: input.images }),
         }),

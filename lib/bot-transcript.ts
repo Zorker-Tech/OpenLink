@@ -186,6 +186,10 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
     if (!content) return null
     if (entry.role === 'assistant' && (entry.isStreaming === true || isSilentBotReply(content))) return null
     if (entry.role === 'user' && content.startsWith(HIDDEN_PROMPT_PREFIX)) return null
+    if (entry.role === 'user' && (entry.channel === 'github' || entry.channel === 'slack')) {
+      const provider = entry.channel === 'github' ? 'GitHub' : 'Slack'
+      return activity(id, `${provider} event`, 'done', undefined, 'event', at)
+    }
     const reactions = reactionsOf(entry.reactions)
     const metadata = messageMetadata(entry)
     return entry.role === 'user'

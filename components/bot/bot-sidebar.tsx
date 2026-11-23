@@ -8,6 +8,7 @@ import { ArrowDown, ChevronRight, Ellipsis, Eye, EyeOff, FolderPlus, ListFilter,
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import type { ThemeMode } from '@/components/account-drawer'
 import { AppSidebarAccountFooter } from '@/components/app-sidebar-controls'
+import { BotConnectorsDialog } from '@/components/bot/bot-connectors-dialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useOpenLinkTheme } from '@/components/ui/theme-scope'
@@ -21,6 +22,7 @@ type BotSidebarProps = {
   activeId: string
   avatarUrl: string | null
   botUnreadCount: number
+  bots: readonly Pick<BotSummary, 'id' | 'kind' | 'name'>[]
   collapsed: boolean
   email: string
   mobileOpen: boolean
@@ -91,7 +93,7 @@ function navigateRows(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 export function BotSidebar({
-  activeId, avatarUrl, botUnreadCount, collapsed, email, mobileOpen, nickname,
+  activeId, avatarUrl, botUnreadCount, bots, collapsed, email, mobileOpen, nickname,
   rows, themeMode, workspaceSlug, onCloseMobile, onNewAgent, onPrefetch, onSelect, onThemeChange, onToggle,
 }: BotSidebarProps) {
   const t = useT()
@@ -292,14 +294,17 @@ export function BotSidebar({
         botUnreadCount={botUnreadCount}
         collapsed={collapsed}
         footer={(
-          <AppSidebarAccountFooter
-            avatarUrl={avatarUrl}
-            compact
-            email={email}
-            nickname={nickname}
-            onThemeChange={onThemeChange}
-            themeMode={themeMode}
-          />
+          <div className="flex shrink-0 flex-col items-center gap-2">
+            <BotConnectorsDialog activeId={activeId} bots={bots} />
+            <AppSidebarAccountFooter
+              avatarUrl={avatarUrl}
+              compact
+              email={email}
+              nickname={nickname}
+              onThemeChange={onThemeChange}
+              themeMode={themeMode}
+            />
+          </div>
         )}
         mobileOpen={mobileOpen}
         onCloseMobile={onCloseMobile}

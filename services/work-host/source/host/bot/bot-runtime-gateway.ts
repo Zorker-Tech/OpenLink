@@ -7,6 +7,8 @@
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { BotRuntimeStore } from "./bot-runtime-store.ts";
+import { BotConnectors } from './bot-connectors.ts';
+import { BotConnectorStore } from './bot-connector-store.ts';
 import { createSubstrateBotBoxProvider, type BotBoxProvider } from "./bot-box-provider.ts";
 import {
   BotSubstrateError,
@@ -15,6 +17,7 @@ import {
 } from "./substrate-client.ts";
 
 export interface BotRuntimeGateway {
+  readonly connectors?: BotConnectors;
   ensure(args: unknown): Promise<Record<string, unknown>>;
   status(args: unknown): Promise<Record<string, unknown>>;
   release(args: unknown): Promise<Record<string, unknown>>;
@@ -60,7 +63,10 @@ function bindingPayload(binding: BotRuntimeBinding): Record<string, unknown> {
 }
 
 export function createBotRuntimeGateway(store: BotRuntimeStore): BotRuntimeGateway {
-  return createBotRuntimeGatewayWithProvider(createSubstrateBotBoxProvider(store));
+  return {
+    ...createBotRuntimeGatewayWithProvider(createSubstrateBotBoxProvider(store)),
+    connectors: new BotConnectors(new BotConnectorStore(store.rootDir)),
+  };
 }
 
 export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): BotRuntimeGateway {

@@ -100,6 +100,8 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
           // built: its model session and checkpoint belong to Work agents.
           const { productionTurnRunShell: _workAgentTurnShell, ...botOptions } = options as SlateAgentRunnerOptions
           const manageBot = createBotManagementClient(() => botRuntimeStore.read(binding.agentId))
+          const groupMember = (options as SlateAgentRunnerOptions).isGroupMemberTurn === true
+          const connectors = botRuntime.connectors
           return new SlateAgentRunner({
             ...botOptions,
             isBotRunner: true,
@@ -107,8 +109,14 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               agentId: binding.agentId,
               getBinding: () => botRuntimeStore.read(binding.agentId),
               emitGatewayEvent,
-              groupMember: (options as SlateAgentRunnerOptions).isGroupMemberTurn === true,
-              ...(manageBot ? { manageBot } : {}),
+              groupMember,
+              connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
+              manageBot: async (id, parameters) => {
+                if (parameters.kind !== 'mcp') return manageBot?.(id, parameters) ?? { error: 'BOT_MANAGEMENT_UNAVAILABLE' }
+                const current = botRuntimeStore.read(binding.agentId)
+                return !groupMember && connectors && current
+                  ? connectors.tool(current, parameters) : { error: 'CONNECTOR_UNAVAILABLE' }
+              },
               ...(typeof options.systemPrompt === 'string' ? { groupSystemPrompt: options.systemPrompt } : {}),
               firstReplyContext: (messageId, signal) => {
                 const transcript = started.api('transcript') as unknown as Record<string, any>

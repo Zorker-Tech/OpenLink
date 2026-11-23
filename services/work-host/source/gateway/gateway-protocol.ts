@@ -164,6 +164,8 @@ const COMMAND_NAMES = [
   "getBotBoxStatus",
   "releaseBotBox",
   "respondBotExtensionUi",
+  "configureBotConnectors",
+  "receiveBotConnectorEvent",
   "getInspirationState",
   "setInspirationConfig",
   "runInspirationNow",

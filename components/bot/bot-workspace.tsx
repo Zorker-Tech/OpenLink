@@ -1122,6 +1122,7 @@ export function BotWorkspace({
           activeId={activeId}
           avatarUrl={avatarUrl}
           botUnreadCount={botUnreadCount}
+          bots={bots}
           collapsed={collapsed}
           email={email}
           mobileOpen={mobileOpen}

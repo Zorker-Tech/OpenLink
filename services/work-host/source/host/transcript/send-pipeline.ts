@@ -67,6 +67,7 @@ export interface SendPromptOptions {
   readonly enterEpochMs?: number;
   readonly requireQuickBotReply?: boolean;
   readonly queueUserTurn?: boolean;
+  readonly externalChannel?: string;
 }
 
 export interface EchoEntry {
@@ -309,6 +310,7 @@ export class SendPipeline {
                   ...(settings.composedAtMs == null
                     ? {}
                     : { composedAtMs: settings.composedAtMs }),
+                  ...(settings.externalChannel ? { channel: settings.externalChannel } : {}),
                 },
               ),
             { onPersistOutcome: observePersistOutcome },

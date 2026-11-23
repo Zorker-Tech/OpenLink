@@ -1,4 +1,5 @@
 import 'server-only'
+import type { BotConnectorSettings } from '@/lib/bot-connectors'
 
 export class WorkHostError extends Error {
   constructor(
@@ -111,6 +112,16 @@ export function workHostConfig(): WorkHostConfig | null {
 
 export function isWorkHostConfigured(): boolean {
   return workHostConfig() !== null
+}
+
+export function configureBotConnectors(input: Record<string, unknown>) {
+  return request<{ settings?: BotConnectorSettings; checked?: boolean; error?: string }>('configureBotConnectors', input, { timeoutMs: 20_000 })
+}
+
+export function receiveBotConnectorEvent(input: Record<string, unknown>) {
+  return request<{ outcome: 'accepted' | 'ignored' | 'challenge' | 'unauthorized' | 'unavailable'; challenge?: string }>(
+    'receiveBotConnectorEvent', input, { timeoutMs: 12_000 },
+  )
 }
 
 function requiredConfig(): WorkHostConfig {

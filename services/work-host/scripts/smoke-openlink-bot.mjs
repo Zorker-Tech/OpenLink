@@ -7,6 +7,7 @@
  * and the Bot prompt stream together, without needing a Project VM.
  */
 import { spawn } from 'node:child_process'
+import { createHmac, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createPortProbe } from 'node:net'
@@ -32,6 +33,7 @@ const privateGroupDraft = 'This draft must never reach the public group.'
 const fullTurnPrompts = []
 let observationAt = 0
 let proactiveManagementResolved = false
+let connectorToolsResolved = false
 let releaseBurst
 const burstGate = new Promise(resolve => { releaseBurst = resolve })
 let burstStarted = 0
@@ -111,6 +113,13 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'connector-tools-call') {
+        assert(body.result?.servers?.length === 1 && body.result.servers[0]?.name === 'Connector fixture', 'The Bot could not list its configured MCP server')
+        assert(!JSON.stringify(body.result).includes('fixture-credential'), 'The Bot tool received a saved credential')
+        connectorToolsResolved = true
+        response.writeHead(204).end()
+        return
+      }
       assert(body.id === 'proactive-tool-call' && body.result?.routine?.id === 'rollback-review', 'The tool did not receive its correlated result')
       proactiveManagementResolved = true
       response.writeHead(204).end()
@@ -203,6 +212,10 @@ const substrate = createServer((request, response) => {
       }
       if (body.message === genericReplyPrompt) await delay(150)
       if (body.message === inactiveReplyPrompt) await delay(250)
+      if (body.message.startsWith('[GitHub event]')) {
+        assert(body.connectorTools === true, 'The event turn cannot use configured connectors')
+        response.write(`${JSON.stringify({ type: 'openlink_bot_management', id: 'connector-tools-call', parameters: { kind: 'mcp', action: 'list' } })}\n`)
+      }
       if (body.message.startsWith('[inspiration]')) {
         assert(body.management === true, 'Proactive turns do not have the management tool')
         response.write(`${JSON.stringify({ type: 'openlink_bot_management', id: 'proactive-tool-call', parameters: {
@@ -396,6 +409,31 @@ try {
   const burstDeadline = Date.now() + 8_000;
   while (burstStarted < 3 && Date.now() < burstDeadline) await delay(30);
   assert(burstStarted === 3, 'One or more accepted user messages never reached the model');
+
+  const secret = randomBytes(32).toString('hex')
+  const mcp = await request(baseUrl, 'configureBotConnectors', {
+    agentId, botId, action: 'save-mcp', name: 'Connector fixture', url: 'https://mcp.example.com/',
+    credentialHeader: 'Authorization', credential: 'Bearer fixture-credential',
+  })
+  assert(mcp.settings?.mcp?.[0]?.hasCredential === true && !JSON.stringify(mcp).includes('fixture-credential'), 'The MCP credential was missing or returned')
+  await request(baseUrl, 'configureBotConnectors', {
+    agentId, botId, action: 'save-channel', provider: 'github', eventType: 'issues',
+    scope: 'example/project', instruction: 'Summarize the issue.', secret,
+  })
+  const rawEvent = JSON.stringify({ repository: { full_name: 'example/project' }, action: 'opened', issue: { number: 1, title: 'Connector receipt fixture' } })
+  const event = {
+    agentId, botId, provider: 'github', body: Buffer.from(rawEvent).toString('base64'),
+    headers: { event: 'issues', signature: `sha256=${createHmac('sha256', secret).update(rawEvent).digest('hex')}` },
+  }
+  const forged = await request(baseUrl, 'receiveBotConnectorEvent', { ...event, headers: { ...event.headers, signature: 'invalid' } })
+  assert(forged.outcome === 'unauthorized', 'An invalid event signature was accepted')
+  assert((await request(baseUrl, 'receiveBotConnectorEvent', event)).outcome === 'accepted', 'A signed event was not accepted')
+  assert((await request(baseUrl, 'receiveBotConnectorEvent', event)).outcome === 'accepted', 'A retried signed delivery did not recover its receipt')
+  const connectorDeadline = Date.now() + 8_000
+  while (!connectorToolsResolved && Date.now() < connectorDeadline) await delay(50)
+  assert(connectorToolsResolved, 'The signed event did not reach the Bot worker')
+  const connectorEntries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+  assert(connectorEntries.filter(entry => entry.channel === 'github').length === 1, 'The retried event duplicated its transcript entry')
 
   // A group has no sandbox of its own: each member runs in its own Bot box.
   const second = await request(baseUrl, 'createBackgroundAgent', {

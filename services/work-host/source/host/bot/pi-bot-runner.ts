@@ -54,6 +54,7 @@ export interface PiBotRunStepOptions {
   readonly groupMember?: boolean;
   readonly groupSystemPrompt?: string;
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  readonly connectorTools?: () => boolean;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
   /** Hand a specific focus to a sibling Bot's inspiration subscription. */
   readonly nominateInspiration?: (target: string, task: string) => Promise<{ ok: boolean; reason?: string }>;
@@ -210,6 +211,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
       ...(options.manageBot ? { management: true } : {}),
+      ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 1_790) ?? ''}\nSpeak to the group only by calling SendMessage with a useful public reply. Keep reasoning and drafts private. Stay silent when you have nothing new to add.` }
         : proactive || context.runOptions.hidden === true ? {} : { deliveryGuidance: deliveryGuidance(first) }),
     };

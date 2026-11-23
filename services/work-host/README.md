@@ -84,6 +84,22 @@ isolated host and verifies health, agent creation, transcript append/replace/rea
 `npm run smoke:openlink:bot` boots the host against a fake substrate and a fake Pi worker, then
 drives a single Bot turn, a group turn, transcript streaming and release through the real gateway.
 
+### Bot connectors
+
+In Local mode, the Bot page's Connectors dialog stores remote HTTPS MCP settings and
+credentials per Bot in the Work Host data root. Configure the authorization header
+with a value supplied by the provider, such as a bearer token. The connection test
+performs the MCP handshake and lists tools. The settings response contains status only.
+
+Use the Bot's GitHub or Slack webhook URL with the corresponding signing secret.
+Configure the repository or Slack channel ID and choose the event type. Matching signed
+events enter the Bot's durable queue and appear as external events in the timeline.
+The provider must be able to reach the webhook URL. GitHub webhooks must use JSON.
+
+For a host using a trusted DNS proxy that maps public HTTPS names to the benchmark
+address range, set `OPENLINK_WORK_HOST_ALLOW_MCP_FAKE_IP=1` when launching the local
+supervisor. TLS still verifies the original server name.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted
