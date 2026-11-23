@@ -18,6 +18,9 @@ const runtime = {
   OPENLINK_AGENT_HOST_URL: 'http://127.0.0.1:43121',
   OPENLINK_WORK_HOST_APP_ORIGIN: 'http://127.0.0.1:3000',
   OPENLINK_WORK_HOST_ALLOW_MCP_FAKE_IP: '1',
+  OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL: 'https://speech.example.invalid/v1',
+  OPENLINK_WORK_HOST_TRANSCRIPTION_MODEL: 'speech-fixture',
+  OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY: 'transcription-fixture',
   OPENLINK_SUBSTRATE_API_TOKEN: 'substrate-secret',
 }
 
@@ -40,6 +43,7 @@ test('Work-host credentials are absent from every inherited service environment'
     SLATE_OTHER_PRIVATE_SETTING: 'must-not-leak',
     OPENLINK_WORK_HOST_URL: 'http://stale.invalid',
     OPENLINK_WORK_HOST_API_TOKEN: 'inherited-bff-secret',
+    OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY: 'old-transcription-fixture',
   }
   const scoped = scopeWorkHostEnvironment(inherited, { runtime, bff })
 
@@ -51,6 +55,9 @@ test('Work-host credentials are absent from every inherited service environment'
   assert.equal(scoped.shared.PATH, '/usr/bin')
   assert.equal(scoped.web.OPENLINK_WORK_HOST_URL, bff.OPENLINK_WORK_HOST_URL)
   assert.equal(scoped.web.OPENLINK_WORK_HOST_API_TOKEN, bff.OPENLINK_WORK_HOST_API_TOKEN)
+  assert.equal(scoped.web.OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY, undefined)
+  assert.equal(scoped.shared.OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY, undefined)
+  assert.equal(scoped.workHost.OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY, 'transcription-fixture')
 })
 
 test('Work-host receives only its own runtime configuration and ambient process keys', () => {

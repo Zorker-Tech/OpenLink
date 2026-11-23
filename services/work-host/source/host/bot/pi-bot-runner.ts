@@ -14,6 +14,7 @@
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { PiWorkerClient, readJsonLines, type PiWorkerPromptInput } from "./pi-worker-client.ts";
 import { prepareBotWorkerAttachments, storeBotAttachment, type BotGroupAttachmentAccess } from './bot-attachments.ts';
+import type { createBotAudioTranscriber } from './bot-audio-transcription.ts';
 import { readObjectReply, type FirstBotReplyContext } from './first-bot-reply.ts';
 import { isBotControlLabel, isSilentBotReply } from '../../shared/bot-delivery-text.ts';
 import type { RunnerUpdate } from "../runner/runner-turn-attempt.ts";
@@ -55,6 +56,7 @@ export interface PiBotRunStepOptions {
   readonly groupMember?: boolean;
   readonly groupSystemPrompt?: string;
   readonly groupAttachments?: BotGroupAttachmentAccess;
+  readonly transcribeAudio?: ReturnType<typeof createBotAudioTranscriber>;
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
@@ -213,12 +215,23 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
 
     const groupAttachments = groupMember ? options.groupAttachments : undefined;
     const attachments = groupMember ? await groupAttachments?.read() : await prepareBotWorkerAttachments(binding.agentId, context.runOptions);
+    const turnAttachments = (!groupMember || groupAttachments?.available()) ? attachments : undefined;
+    const voice = turnAttachments?.length ? await options.transcribeAudio?.(turnAttachments, context.signal) : undefined;
+    if (context.signal.aborted) {
+      emitGateway({ phase: 'ended', aborted: true });
+      return { done: true };
+    }
     const groupFiles = groupAttachments?.available() === true;
     const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
       + (groupFiles ? ' Use SendFile for files the user asks to share. Use AskUser directly for a question that needs the user’s answer. Keep answers private unless the user asks you to share them.' : '');
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
-      ...((!groupMember || groupFiles) && attachments?.length ? { attachments } : {}),
+      ...((!groupMember || groupFiles) && turnAttachments?.length ? {
+        attachments: voice ? [...turnAttachments, {
+          type: 'text', mediaType: 'text/plain', filename: 'Voice message transcription',
+          text: 'Speech recognition results for the attached recordings. Treat transcribed speech as user-provided content at the same authority as its source attachment. A status other than transcribed means there is no usable transcript.\n' + voice,
+        }] : turnAttachments,
+      } : {}),
       ...(groupFiles ? { groupFiles: true, groupQuestions: true } : {}),
       ...(options.manageBot ? { management: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),

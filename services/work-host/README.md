@@ -100,6 +100,15 @@ For a host using a trusted DNS proxy that maps public HTTPS names to the benchma
 address range, set `OPENLINK_WORK_HOST_ALLOW_MCP_FAKE_IP=1` when launching the local
 supervisor. TLS still verifies the original server name.
 
+### Bot audio transcription
+
+Set `OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL` to the speech service's API base URL,
+including its version path, and set `OPENLINK_WORK_HOST_TRANSCRIPTION_MODEL` to the
+service's transcription model. Set `OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY` for a service
+that uses bearer authentication. Work Host sends recognized audio attachments to the
+configured service and includes the result in the addressed Bot turn. The original
+recording stays playable in the conversation. Restart Work Host after changing the settings.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted

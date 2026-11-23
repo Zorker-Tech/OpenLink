@@ -12,6 +12,7 @@ import { SlateHost, type HostExtensionRegistry, type HostRunnerComposition } fro
 import { getSlateAgentsRootDir } from "./storage/agent-paths.ts"
 import { BotRuntimeStore, type BotRuntimeBinding } from "./bot/bot-runtime-store.ts"
 import { createBotRuntimeGateway } from "./bot/bot-runtime-gateway.ts"
+import { createBotAudioTranscriber } from "./bot/bot-audio-transcription.ts"
 import { fillBotChromeLogin } from "./bot/substrate-client.ts"
 import { createPiBotRunStep } from "./bot/pi-bot-runner.ts"
 import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts"
@@ -48,6 +49,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
   // restore restores the Bot links with the transcripts they belong to.
   const botRuntimeStore = new BotRuntimeStore(getSlateAgentsRootDir())
   const botRuntime = createBotRuntimeGateway(botRuntimeStore)
+  const transcribeAudio = createBotAudioTranscriber()
   const mcpAuthCompletion = new HostMcpAuthCompletion({
     getMcp: () => requireExtensions().api("mcp") as ReturnType<HostMcpAuthCompletion["deps"]["getMcp"]>,
     getTranscript: () => requireExtensions().api("transcript") as unknown as ReturnType<HostMcpAuthCompletion["deps"]["getTranscript"]>,
@@ -112,6 +114,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               getBinding: () => botRuntimeStore.read(binding.agentId),
               emitGatewayEvent,
               groupMember,
+              transcribeAudio,
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               manageBot: async (id, parameters) => {

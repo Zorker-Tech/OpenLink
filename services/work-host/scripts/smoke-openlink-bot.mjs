@@ -47,6 +47,8 @@ const groupFormResponse = new Promise(resolve => { resolveGroupForm = resolve })
 const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
+const recognizedSpeech = 'Please check the launch schedule.'
+const speechToken = 'test-speech-token'
 const groupInput = [
   { filename: 'group-note.txt', contentBase64: Buffer.from('Group project notes.').toString('base64') },
   { filename: 'group-voice.wav', contentBase64: voiceBytes },
@@ -136,6 +138,16 @@ const substrateUrl = `http://127.0.0.1:${substratePort}`
 const substrate = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', substrateUrl)
+    if (request.method === 'POST' && url.pathname === '/speech/audio/transcriptions') {
+      assert(request.headers.authorization === 'Bearer ' + speechToken, 'The transcription service did not receive its own authorization')
+      const bytes = []
+      for await (const chunk of request) bytes.push(chunk)
+      const form = await new Response(Buffer.concat(bytes), { headers: { 'content-type': request.headers['content-type'] } }).formData()
+      const file = form.get('file')
+      assert(form.get('model') === 'speech-fixture' && file.name === 'recording.wav' && file.type === 'audio/wav', 'The transcription request did not identify the expected model and recording')
+      assert(Buffer.from(await file.arrayBuffer()).toString('base64') === voiceBytes, 'The transcription request changed the recording bytes')
+      return json(response, 200, { text: recognizedSpeech })
+    }
     if (request.method === 'POST' && url.pathname === '/api/bots/internal/manage') {
       const body = await readJson(request)
       assert(request.headers.authorization === `Bearer ${gatewayToken}`, 'The management callback was not authenticated')
@@ -259,6 +271,9 @@ const substrate = createServer((request, response) => {
           if (input.filename.endsWith('.wav')) assert(received.mediaType === 'audio/wav', 'The group worker lost the audio type')
         }
         assert(!body.attachments.some(file => file.filename === 'note.txt' || file.filename === 'result.txt'), 'A private file crossed into the group')
+        const transcript = body.attachments.find(file => file.type === 'text')
+        assert(transcript?.text.includes(recognizedSpeech) && transcript.text.includes('"filename":"group-voice.wav"'), 'The same Pi turn did not receive the voice transcript')
+        assert(!JSON.stringify(body).includes(speechToken), 'The speech credential reached the Bot worker')
         groupUploadsObserved += 1
         if (groupUploadsObserved === 1) {
           response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'group-send-file-fixture', parameters: { kind: 'attachment', ...groupOutput } }) + '\n')
@@ -282,7 +297,10 @@ const substrate = createServer((request, response) => {
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
       if (body.attachments?.length) {
-        assert(body.attachments[0].filename === 'note.txt' && body.attachments[0].contentBase64 === attachedBytes, 'The uploaded file did not reach the Worker')
+        const note = body.attachments.find(file => file.filename === 'note.txt')
+        assert(note?.contentBase64 === attachedBytes, 'The uploaded file did not reach the Worker')
+        assert(body.attachments.find(file => file.type === 'text')?.text.includes(recognizedSpeech), 'The direct turn did not receive the voice transcript')
+        assert(body.attachments.find(file => file.filename === 'private-voice.wav')?.contentBase64 === voiceBytes, 'The original direct recording did not reach the Worker')
         response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'send-file-fixture', parameters: { kind: 'attachment', filename: 'result.txt', contentBase64: resultBytes } }) + '\n')
         await attachmentResult
       }
@@ -363,6 +381,9 @@ const child = spawn(process.execPath, [hostEntry], {
     SLATE_BACKEND_URL: 'http://127.0.0.1:1',
     OPENLINK_AGENT_HOST_URL: substrateUrl,
     OPENLINK_WORK_HOST_APP_ORIGIN: substrateUrl,
+    OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL: substrateUrl + '/speech',
+    OPENLINK_WORK_HOST_TRANSCRIPTION_MODEL: 'speech-fixture',
+    OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY: speechToken,
     OPENLINK_SUBSTRATE_API_TOKEN: substrateToken,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -546,7 +567,10 @@ try {
 
   const attached = await request(baseUrl, 'sendPrompt', {
     agentId, prompt: '', clientNonce: 'bot-attachment-only-fixture', acceptOnly: true,
-    attachmentUploads: [{ filename: 'note.txt', contentBase64: attachedBytes }],
+    attachmentUploads: [
+      { filename: 'private-voice.wav', contentBase64: voiceBytes },
+      { filename: 'note.txt', contentBase64: attachedBytes },
+    ],
   })
   assert(attached?.accepted && typeof attached.entryId === 'string', 'An attachment-only message did not get a receipt')
   const uploaded = await request(baseUrl, 'readBotAttachment', { agentId, entryId: attached.entryId })

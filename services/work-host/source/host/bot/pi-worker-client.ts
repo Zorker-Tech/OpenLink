@@ -20,7 +20,9 @@ const INSPIRATION_COMPLETE_TIMEOUT_MS = 90_000;
 export interface PiWorkerPromptInput {
   readonly message: string;
   readonly images?: ReadonlyArray<{ readonly type: "image"; readonly data: string; readonly mimeType: string }>;
-  readonly attachments?: Awaited<ReturnType<typeof prepareBotWorkerAttachments>>;
+  readonly attachments?: readonly (Awaited<ReturnType<typeof prepareBotWorkerAttachments>>[number] | {
+    readonly type: 'text'; readonly mediaType: 'text/plain'; readonly filename: string; readonly text: string;
+  })[];
   readonly deliveryGuidance?: string;
   readonly connectorTools?: boolean;
   readonly management?: boolean;

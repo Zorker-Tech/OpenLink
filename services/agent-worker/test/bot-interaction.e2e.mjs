@@ -19,6 +19,7 @@ const groupForm = process.argv.includes('--group-form')
 const attachment = groupAttachment || process.argv.includes('--attachment')
 const uploadId = randomUUID()
 const inputBytes = Buffer.from('A project note.')
+const voiceText = 'Please check the launch schedule.'
 const outputBytes = 'A deliverable.'
 
 async function listen(server) {
@@ -37,6 +38,9 @@ const model = createServer((request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
+    if (attachment) {
+      assert(body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(voiceText)))
+    }
     if (groupAttachment) {
       assert(body.tools.some(tool => tool.function?.name === 'SendFile'))
       assert(!body.tools.some(tool => ['AskUser', 'RequestVaultLogin'].includes(tool.function?.name)))
@@ -120,8 +124,11 @@ try {
   const response = await post(groupAttachment || groupForm ? '/v1/group/events' : '/v1/events', attachment ? {
     message: 'Read the note and send me output.txt.',
     ...(groupAttachment ? { groupFiles: true } : {}),
-    attachments: [{ type: 'file', uploadId, batchId: randomUUID(), filename: 'note.txt', mediaType: 'text/plain',
-      sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') }],
+    attachments: [
+      { type: 'file', uploadId, batchId: randomUUID(), filename: 'note.txt', mediaType: 'text/plain',
+        sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') },
+      { type: 'text', mediaType: 'text/plain', filename: 'Voice message transcription', text: voiceText },
+    ],
   } : { message: vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}) })
   assert.equal(response.status, 200)
   let pending = ''
