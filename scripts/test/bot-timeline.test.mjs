@@ -4,6 +4,7 @@ import { createTimelineTimeFormatter, foldTimeline } from '../../packages/zorker
 import { createMessageMentionMatcher, splitMessagePrompt } from '../../lib/bot-message-content.ts'
 import { decodeBotTimelineCache, encodeBotTimelineCache, mergeBotTimelineSnapshot } from '../../lib/bot-transcript-cache.ts'
 import { botAttachmentByteRange } from '../../lib/bot-attachments.ts'
+import { buildBotOutline } from '../../lib/bot-outline.ts'
 
 import {
   OPTIMISTIC_USER_ENTRY_PREFIX,
@@ -22,6 +23,30 @@ function user(id, timestampMs, content = id) {
 function agent(id, timestampMs, content = id) {
   return { kind: 'agent-message', id, content, timestampMs }
 }
+
+test('conversation outline uses public stable anchors and omits provisional text', () => {
+  const entries = [
+    user(OPTIMISTIC_USER_ENTRY_PREFIX + 'pending', 1, 'Pending'),
+    { ...agent('delta', 2), streaming: true },
+    user('user', 3, '  Review\n the project. '),
+    { ...agent('reply', 4, 'Here is my reply.'), author: { id: 'bot', name: 'Ada' } },
+    { ...user('upload', 5), attachment: { name: 'report.pdf', kind: 'file' } },
+    { kind: 'confirmation', id: 'card', timestampMs: 6, confirmation: { id: 'q', title: 'Which plan?', status: 'pending' } },
+    { kind: 'activity', id: 'running', timestampMs: 7, activity: { label: 'Live task', status: 'running' } },
+    { kind: 'activity', id: 'done', timestampMs: 8, activity: { label: 'Checked the project', status: 'done' } },
+    { kind: 'system', id: 'call', timestampMs: 9, event: { type: 'voice-call', durationMs: 100, reason: 'hangup' } },
+    agent('internal', 10, '{"message":null}'),
+  ]
+  assert.deepEqual(buildBotOutline(entries), [
+    { id: 'user', timestampMs: 3, kind: 'user', text: 'Review the project.' },
+    { id: 'reply', timestampMs: 4, kind: 'reply', text: 'Here is my reply.', author: 'Ada' },
+    { id: 'upload', timestampMs: 5, kind: 'attachment', text: 'report.pdf' },
+    { id: 'card', timestampMs: 6, kind: 'question', text: 'Which plan?' },
+    { id: 'done', timestampMs: 8, kind: 'activity', text: 'Checked the project' },
+    { id: 'call', timestampMs: 9, kind: 'call', text: '' },
+  ])
+  assert.equal(normalizeWorkHostEntry({ kind: 'message', id: 'peer', role: 'assistant', content: 'Private', hiddenOutboundAgentPeerMessage: true }), null)
+})
 
 test('restores only the duration and outcome of a completed voice call', () => {
   const entry = normalizeWorkHostEntry({
@@ -67,7 +92,8 @@ test('timeline cache stores a bounded stable tail and restores only matching wor
   const bot = { id: 'room', workAgentId: 'agent', runtimeStatus: 'ready', kind: 'bot' }
   const transcript = Array.from({ length: 100 }, (_, index) => user(`m${index}`, index + 1))
   const optimistic = optimisticUserEntry(`${OPTIMISTIC_USER_ENTRY_PREFIX}unsent`, 'draft')
-  const encoded = encodeBotTimelineCache([{ ...bot, transcript: [...transcript, optimistic] }])
+  const streaming = { ...agent('draft-stream', 101, 'Live draft'), streaming: true }
+  const encoded = encodeBotTimelineCache([{ ...bot, transcript: [...transcript, optimistic, streaming] }])
   assert.deepEqual(decodeBotTimelineCache(encoded, [bot]).room.transcript, transcript.slice(-80))
   assert.deepEqual(decodeBotTimelineCache(encoded, [{ ...bot, workAgentId: 'different' }]), {})
   assert.deepEqual(decodeBotTimelineCache(encoded, []), {})

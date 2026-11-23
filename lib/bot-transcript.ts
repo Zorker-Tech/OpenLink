@@ -11,7 +11,7 @@ export type BotAttachment = TranscriptAttachment
 export type BotTranscriptEntry = Extract<
   TranscriptEntry,
   { kind: 'user-message' | 'agent-message' | 'activity' | 'system' | 'confirmation' }
-> & { attachment?: BotAttachment; requestId?: string; replyTo?: string; clientNonce?: string; hostReceipt?: true }
+> & { attachment?: BotAttachment; requestId?: string; replyTo?: string; clientNonce?: string; hostReceipt?: true; streaming?: true }
 
 export type BotPendingBeat = PendingBeat & {
   groupEpoch?: number
@@ -178,6 +178,7 @@ function messageMetadata(entry: Record<string, unknown>, alternateReplyTo?: unkn
 }
 
 export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTranscriptEntry | null {
+  if (entry.hiddenOutboundAgentPeerMessage === true) return null
   const id = safeId(entry.id, `entry-${Math.random().toString(36).slice(2)}`)
   const at = timestamp(entry.timestampMs)
   const kind = text(entry.kind)

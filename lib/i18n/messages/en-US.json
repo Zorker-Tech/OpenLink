@@ -1425,5 +1425,16 @@
   "暂时无法搜索历史。": "History search is temporarily unavailable.",
   "没有匹配的消息或附件。": "No matching messages or attachments.",
   "没有匹配的聊天。": "No matching chats.",
-  "无法定位此消息。": "This message could not be located."
+  "无法定位此消息。": "This message could not be located.",
+  "大纲": "Outline",
+  "会话大纲": "Conversation outline",
+  "Bot 资料视图": "Bot profile views",
+  "活动": "Activity",
+  "资料库": "Library",
+  "你": "You",
+  "Bot 回复": "Bot reply",
+  "提问": "Question",
+  "会议": "Meeting",
+  "显示更早的记录": "Show earlier entries",
+  "暂无可定位的会话记录。": "No conversation entries yet."
 }

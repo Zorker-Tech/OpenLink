@@ -18,7 +18,7 @@ function storedTimeline(detail: BotDetail): CachedTimeline {
   let length = 0
   for (let index = detail.transcript.length - 1; index >= 0 && entries.length < MAX_CACHED_ENTRIES; index -= 1) {
     const entry = detail.transcript[index]!
-    if (entry.id.startsWith(OPTIMISTIC_USER_ENTRY_PREFIX) || entry.kind === 'confirmation') continue
+    if (entry.id.startsWith(OPTIMISTIC_USER_ENTRY_PREFIX) || entry.kind === 'confirmation' || entry.streaming) continue
     if (entry.kind === 'activity' && entry.activity.status === 'running') continue
     length += JSON.stringify(entry).length
     if (length > MAX_ROOM_CHARACTERS) break

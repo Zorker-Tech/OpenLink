@@ -2,9 +2,11 @@
 
 import { AgentAvatar } from '@zorker/avatar'
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
+import { BotConversationOutline } from '@/components/bot/bot-conversation-outline'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import type { BotInspirationState, BotRoutine, BotSummary } from '@/lib/bot-types'
 import type { BotTranscriptEntry } from '@/lib/bot-transcript'
+import { useT } from '@/lib/i18n/client'
 import {
   Activity,
   Brain,
@@ -35,11 +37,11 @@ type BotDetailsPaneProps = {
   onOpenComputer: () => void
   onOpenMember?: (id: string) => void
   onMentionMember?: (name: string) => void
-  onShowAttachment: (entryId: string) => void
+  onShowEntry: (entryId: string) => void
   onToggleRoutine: (routine: BotRoutine, isEnabled: boolean) => void
 }
 
-type DetailsTab = 'activity' | 'library'
+type DetailsTab = 'activity' | 'library' | 'outline'
 type LibraryFilter = 'all' | 'media' | 'file'
 
 type MemoryRow = {
@@ -50,8 +52,9 @@ type MemoryRow = {
 }
 
 const TABS: Array<{ value: DetailsTab; label: string }> = [
-  { value: 'activity', label: 'Activity' },
-  { value: 'library', label: 'Library' },
+  { value: 'activity', label: '活动' },
+  { value: 'library', label: '资料库' },
+  { value: 'outline', label: '大纲' },
 ]
 
 const LIBRARY_FILTERS: Array<{ value: LibraryFilter; label: string }> = [
@@ -206,9 +209,10 @@ export function BotDetailsPane({
   onOpenComputer,
   onOpenMember,
   onMentionMember,
-  onShowAttachment,
+  onShowEntry,
   onToggleRoutine,
 }: BotDetailsPaneProps) {
+  const t = useT()
   const [tab, setTab] = useState<DetailsTab>('activity')
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
   const [showAllAttachments, setShowAllAttachments] = useState(false)
@@ -365,8 +369,8 @@ export function BotDetailsPane({
             <p>{bot.description || status.description}</p>
           </header>
 
-          <div aria-label="Bot profile views" className="bot-profile-tabs" role="tablist">
-            {TABS.map(({ value, label }) => (
+          <div aria-label={t('Bot 资料视图')} className="bot-profile-tabs" role="tablist">
+            {TABS.map(({ value, label }, index) => (
               <button
                 aria-controls={panelId(value)}
                 aria-selected={tab === value}
@@ -374,9 +378,11 @@ export function BotDetailsPane({
                 key={value}
                 onClick={() => setTab(value)}
                 onKeyDown={(event) => {
-                  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                  const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+                  if (!step && event.key !== 'Home' && event.key !== 'End') return
                   event.preventDefault()
-                  const next = value === 'activity' ? 'library' : 'activity'
+                  const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? TABS.length - 1 : (index + step + TABS.length) % TABS.length
+                  const next = TABS[nextIndex]!.value
                   setTab(next)
                   document.getElementById(tabId(next))?.focus()
                 }}
@@ -384,9 +390,13 @@ export function BotDetailsPane({
                 tabIndex={tab === value ? 0 : -1}
                 type="button"
               >
-                {label}
+                {t(label)}
               </button>
             ))}
+          </div>
+
+          <div className="bot-profile-panel" hidden={tab !== 'outline'} id={panelId('outline')} role="tabpanel" aria-labelledby={tabId('outline')}>
+            {tab === 'outline' ? <BotConversationOutline transcript={transcript} onSelect={onShowEntry} /> : null}
           </div>
 
           <div className="bot-profile-panel space-y-5" id={panelId('activity')} hidden={tab !== 'activity'} role="tabpanel" aria-labelledby={tabId('activity')}>
@@ -663,7 +673,7 @@ export function BotDetailsPane({
                       <ul>
                         {visibleAttachments.map((attachment) => (
                           <li key={attachment.id}>
-                            <button onClick={() => onShowAttachment(attachment.id)} title={attachment.name} type="button">
+                            <button onClick={() => onShowEntry(attachment.id)} title={attachment.name} type="button">
                               {attachment.kind === 'media' ? <Image aria-hidden="true" /> : <FileText aria-hidden="true" />}
                               <span>{attachment.name}</span>
                             </button>
