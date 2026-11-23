@@ -13,6 +13,7 @@
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { PiWorkerClient, readJsonLines, type PiWorkerPromptInput } from "./pi-worker-client.ts";
+import { prepareBotWorkerAttachments, storeBotAttachment } from './bot-attachments.ts';
 import { readObjectReply, type FirstBotReplyContext } from './first-bot-reply.ts';
 import { isBotControlLabel, isSilentBotReply } from '../../shared/bot-delivery-text.ts';
 import type { RunnerUpdate } from "../runner/runner-turn-attempt.ts";
@@ -158,6 +159,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
   let totalTimer: ReturnType<typeof setTimeout> | undefined;
   const emittedToolStates = new Set<string>();
   const deliveredText = new Set<string>();
+  let deliveredAttachment = false;
   const deliveryKey = (content: string) => content.trim().replace(/\s+/g, ' ');
   const firstReplyKey = first?.reply ? firstReplyComparisonKey(first.reply.message) : null;
   const repeatsFirstReply = (content: string) => firstReplyKey !== null && firstReplyComparisonKey(content) === firstReplyKey;
@@ -210,6 +212,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
 
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
+      ...(!groupMember ? { attachments: await prepareBotWorkerAttachments(binding.agentId, context.runOptions) } : {}),
       ...(options.manageBot ? { management: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 1_790) ?? ''}\nSpeak to the group only by calling SendMessage with a useful public reply. Keep reasoning and drafts private. Stay silent when you have nothing new to add.` }
@@ -224,9 +227,20 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
         const type = typeof event.type === "string" ? event.type : "";
         if (type === 'openlink_bot_management' && typeof event.id === 'string' && options.manageBot) {
           const parameters = recordOf(event.parameters);
-          const result: Record<string, unknown> = parameters && !context.signal.aborted
-            ? await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }))
-            : { error: 'BOT_MANAGEMENT_CANCELLED' };
+          let result: Record<string, unknown> = { error: 'BOT_MANAGEMENT_CANCELLED' };
+          if (parameters && !context.signal.aborted) {
+            if (parameters.kind === 'attachment' && !groupMember) {
+              try {
+                const file = await storeBotAttachment(binding.agentId, parameters);
+                emit({ type: 'send-message', message: { type: 'attachment', url: file.path, file_name: file.name }, timestampMs: now(),
+                  ...(typeof context.runOptions.ackToken === 'string' ? { ackToken: context.runOptions.ackToken } : {}) });
+                deliveredAttachment = true;
+                result = { attached: true };
+              } catch {
+                result = { error: 'BOT_ATTACHMENT_WRITE_FAILED' };
+              }
+            } else result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
+          }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });
           await client.resolveManagement(event.id, result, groupMember).catch(() => undefined);
           continue;
@@ -395,7 +409,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       timestampMs: now(),
       ...(typeof context.runOptions.ackToken === "string" ? { ackToken: context.runOptions.ackToken } : {}),
     });
-  } else if (!groupMember && !silent && !first?.reply && !suppressFinalMessage && !deliveredText.size) {
+  } else if (!groupMember && !silent && !first?.reply && !suppressFinalMessage && !deliveredText.size && !deliveredAttachment) {
     // A tool-only turn still needs a durable completion marker. It is an
     // activity card, not an invented assistant reply.
     emit({

@@ -870,6 +870,7 @@ export class SlateAgentRunner<T = unknown> {
       readonly selectedImages?: readonly unknown[];
       readonly attachedFilePaths?: readonly string[];
       readonly selectedVideos?: readonly unknown[];
+      readonly attachmentNames?: ReadonlyMap<string, string>;
       readonly replyContext?: unknown;
       readonly requestSource?: string;
       /** A background wake is not a visible user turn. */

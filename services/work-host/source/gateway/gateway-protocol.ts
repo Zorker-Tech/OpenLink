@@ -167,6 +167,7 @@ const COMMAND_NAMES = [
   "configureBotConnectors",
   "configureAccountVault",
   "submitBotVaultLogin",
+  "readBotAttachment",
   "receiveBotConnectorEvent",
   "getInspirationState",
   "setInspirationConfig",

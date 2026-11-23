@@ -29,6 +29,10 @@ const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late
 const inactiveReplyPrompt = 'Verify a queued reply while another conversation is active'
 const formPrompt = 'Collect the project details in a form'
 const formFields = [{ id: 'project', label: 'Project', kind: 'text', required: true }]
+const attachedBytes = Buffer.from('Read this project note.').toString('base64')
+const resultBytes = Buffer.from('A generated result.').toString('base64')
+let resolveAttachment
+const attachmentResult = new Promise(resolve => { resolveAttachment = resolve })
 let resolveForm
 const formResponse = new Promise(resolve => { resolveForm = resolve })
 const completeFirstReplyPrompt = 'How many minutes are in an hour?'
@@ -117,6 +121,11 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'send-file-fixture') {
+        assert(body.result?.attached === true, 'The Worker could not deliver its attachment')
+        resolveAttachment()
+        return response.writeHead(204).end()
+      }
       if (body.id === 'connector-tools-call') {
         assert(body.result?.servers?.length === 1 && body.result.servers[0]?.name === 'Connector fixture', 'The Bot could not list its configured MCP server')
         assert(!JSON.stringify(body.result).includes('fixture-credential'), 'The Bot tool received a saved credential')
@@ -197,9 +206,14 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/events') {
       const body = await readJson(request)
-      assert(typeof body.message === 'string' && body.message.length > 0, 'Pi worker received an empty prompt')
+      assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.attachments?.length) {
+        assert(body.attachments[0].filename === 'note.txt' && body.attachments[0].contentBase64 === attachedBytes, 'The uploaded file did not reach the Worker')
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'send-file-fixture', parameters: { kind: 'attachment', filename: 'result.txt', contentBase64: resultBytes } }) + '\n')
+        await attachmentResult
+      }
       if (body.message === formPrompt) {
         response.write(JSON.stringify({ type: 'extension_ui_request', id: 'form-fixture', method: 'form', title: 'Project details', fields: formFields }) + '\n')
         await formResponse
@@ -448,6 +462,24 @@ try {
   }
   assert(resolution?.event?.type === 'confirmation-resolved' && !JSON.stringify(resolution).includes('Launch plan'), 'The form did not resolve safely in history')
 
+  const attached = await request(baseUrl, 'sendPrompt', {
+    agentId, prompt: '', clientNonce: 'bot-attachment-only-fixture', acceptOnly: true,
+    attachmentUploads: [{ filename: 'note.txt', contentBase64: attachedBytes }],
+  })
+  assert(attached?.accepted && typeof attached.entryId === 'string', 'An attachment-only message did not get a receipt')
+  const uploaded = await request(baseUrl, 'readBotAttachment', { agentId, entryId: attached.entryId })
+  assert(uploaded?.filename === 'note.txt' && uploaded.contentBase64 === attachedBytes, 'The original attachment was not downloadable')
+  const fileDeadline = Date.now() + 8_000
+  let generatedFile
+  while (!generatedFile && Date.now() < fileDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+    generatedFile = entries.find(entry => entry.message?.file_name === 'result.txt')
+    if (!generatedFile) await delay(50)
+  }
+  assert(generatedFile, 'The generated attachment did not reach the conversation')
+  const downloaded = await request(baseUrl, 'readBotAttachment', { agentId, entryId: generatedFile.id })
+  assert(downloaded?.filename === 'result.txt' && downloaded.contentBase64 === resultBytes, 'The generated attachment was not downloadable')
+
   const secret = randomBytes(32).toString('hex')
   const mcp = await request(baseUrl, 'configureBotConnectors', {
     agentId, botId, action: 'save-mcp', name: 'Connector fixture', url: 'https://mcp.example.com/',
@@ -583,6 +615,7 @@ try {
   process.exitCode = 1
 } finally {
   resolveForm()
+  resolveAttachment()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),

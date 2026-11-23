@@ -40,6 +40,7 @@ export interface DispatchUserTurnArgs {
   readonly selectedVideos?: readonly unknown[];
   readonly fileAttachmentPaths: readonly string[];
   readonly attachedFileSizes: ReadonlyMap<string, number>;
+  readonly attachmentNames?: ReadonlyMap<string, string>;
   readonly traceCtx?: unknown;
   readonly acceptedAtMs: number;
   readonly wasInFlight: boolean;
@@ -106,6 +107,7 @@ function buildTurnRunOptions(input: {
   selectedVideos: readonly unknown[] | undefined
   fileAttachmentPaths: readonly string[]
   attachedFileSizes: ReadonlyMap<string, number>
+  attachmentNames: ReadonlyMap<string, string> | undefined
   messageId: string | undefined
   recentUserMessages: RecoverySend["recentUserMessages"] | undefined
   replyContext: unknown
@@ -123,6 +125,7 @@ function buildTurnRunOptions(input: {
     selectedVideos: input.selectedVideos,
     attachedFilePaths: input.fileAttachmentPaths,
     attachedFileSizes: input.attachedFileSizes,
+    ...(input.attachmentNames?.size ? { attachmentNames: input.attachmentNames } : {}),
     messageId: input.messageId,
     recentUserMessages: input.recentUserMessages,
     replyContext: input.replyContext,
@@ -159,6 +162,7 @@ export async function dispatchUserTurn(
     selectedVideos: videoInputs,
     fileAttachmentPaths: attachmentPaths,
     attachedFileSizes: attachmentSizes,
+    attachmentNames,
     traceCtx: traceContext,
     acceptedAtMs: acceptedAt,
     wasInFlight: wasRunning,
@@ -198,7 +202,7 @@ export async function dispatchUserTurn(
         liveSession,
         agentRunner,
         promptForRun,
-        buildTurnRunOptions({ richText: richContent, selectedImages: imageInputs, selectedVideos: videoInputs, fileAttachmentPaths: attachmentPaths, attachedFileSizes: attachmentSizes, messageId: userEntryId, recentUserMessages, replyContext: replyInfo, isFork: forking, traceCtx: traceContext, enterEpochMs: enterAt, queueStartEpochMs, queueStartPerfMs, clientNonce: nonceValue, ackToken }),
+        buildTurnRunOptions({ richText: richContent, selectedImages: imageInputs, selectedVideos: videoInputs, fileAttachmentPaths: attachmentPaths, attachedFileSizes: attachmentSizes, attachmentNames, messageId: userEntryId, recentUserMessages, replyContext: replyInfo, isFork: forking, traceCtx: traceContext, enterEpochMs: enterAt, queueStartEpochMs, queueStartPerfMs, clientNonce: nonceValue, ackToken }),
         epoch ?? nextEpoch(liveSession),
       ),
     {

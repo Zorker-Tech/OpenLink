@@ -8,6 +8,7 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
+import type { prepareBotWorkerAttachments } from './bot-attachments.ts';
 import { parseObservationBatch, type ObservationBatch } from '../inspiration/inspiration-observations.ts';
 
 const PROMPT_CONNECT_TIMEOUT_MS = 60_000;
@@ -19,6 +20,7 @@ const INSPIRATION_COMPLETE_TIMEOUT_MS = 90_000;
 export interface PiWorkerPromptInput {
   readonly message: string;
   readonly images?: ReadonlyArray<{ readonly type: "image"; readonly data: string; readonly mimeType: string }>;
+  readonly attachments?: Awaited<ReturnType<typeof prepareBotWorkerAttachments>>;
   readonly deliveryGuidance?: string;
   readonly connectorTools?: boolean;
   readonly management?: boolean;
@@ -82,7 +84,7 @@ export class PiWorkerClient {
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
           ...(input.connectorTools ? { connectorTools: true } : {}),
           ...(input.management ? { management: true } : {}),
-          ...(input.images === undefined || input.images.length === 0 ? {} : { attachments: input.images }),
+          ...(input.attachments?.length ? { attachments: input.attachments } : input.images?.length ? { attachments: input.images } : {}),
         }),
         cache: "no-store",
         signal: lifetime.signal,

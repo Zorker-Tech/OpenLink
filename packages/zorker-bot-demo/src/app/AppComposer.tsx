@@ -26,6 +26,7 @@ export type AppComposerProps = {
   onChange: (value: string) => void
   onSend: () => void
   onCreateRoutine?: () => void
+  attachments?: { names: string[]; pickLabel: string; removeLabel: (name: string) => string; onAdd: (files: File[]) => void; onRemove: (index: number) => void }
 }
 
 export function AppComposer({
@@ -41,6 +42,7 @@ export function AppComposer({
   onChange,
   onSend,
   onCreateRoutine,
+  attachments,
 }: AppComposerProps) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [caret, setCaret] = useState(0)
@@ -49,7 +51,8 @@ export function AppComposer({
   const mentionListId = useId()
   const menuRef = useRef<HTMLDivElement>(null)
   const fieldRef = useRef<HTMLTextAreaElement>(null)
-  const hasText = value.trim().length > 0
+  const filePicker = useRef<HTMLInputElement>(null)
+  const canSend = value.trim().length > 0 || Boolean(attachments?.names.length)
   const isReplying = reply !== undefined
   const placeholder = isReplying ? replyPlaceholder : `Message ${displayName}`
   const mention = groupMembers && !disabled && value !== dismissedMention ? /(?:^|\s)@([^@\n]{0,64})$/u.exec(value.slice(0, caret)) : null
@@ -81,7 +84,7 @@ export function AppComposer({
   }, [menuOpen])
 
   const submit = () => {
-    if (disabled || !hasText) return
+    if (disabled || !canSend) return
     onSend()
     setMenuOpen(false)
   }
@@ -141,7 +144,20 @@ export function AppComposer({
   }
 
   return (
-    <div className="zbd-composer-wrap zbd-app-composer-wrap">
+    <div className="zbd-composer-wrap zbd-app-composer-wrap" onDragOver={event => {
+      if (attachments && !disabled && event.dataTransfer.types.includes('Files')) event.preventDefault()
+    }} onDrop={event => {
+      if (!attachments || disabled || !event.dataTransfer.files.length) return
+      event.preventDefault()
+      attachments.onAdd(Array.from(event.dataTransfer.files))
+    }}>
+      {attachments && <input type="file" multiple hidden ref={filePicker} onChange={event => {
+        attachments.onAdd(Array.from(event.currentTarget.files ?? []))
+        event.currentTarget.value = ''
+      }} />}
+      {attachments && attachments.names.length > 0 && <div className="flex flex-wrap gap-1.5 px-4 pb-2">
+        {attachments.names.map((name, index) => <button key={`${index}:${name}`} type="button" aria-label={attachments.removeLabel(name)} className="max-w-56 truncate rounded-lg border border-[var(--app-border)] bg-[var(--app-surface)] px-2 py-1 text-xs text-[var(--app-foreground)]" onClick={() => attachments.onRemove(index)}>{name} ×</button>)}
+      </div>}
       {status ? <div className="zbd-composer-status">{status}</div> : null}
       <div className="zbd-composer zbd-app-composer" data-replying={isReplying ? '' : undefined}>
         {reply ? (
@@ -176,6 +192,9 @@ export function AppComposer({
           </button>
           {menuOpen ? (
             <div className="zbd-app-composer-menu" role="menu">
+              {attachments && <button onClick={() => { filePicker.current?.click(); setMenuOpen(false) }} role="menuitem" type="button">
+                <strong>{attachments.pickLabel}</strong>
+              </button>}
               <button onClick={addContext} role="menuitem" type="button">
                 <span className="zbd-app-menu-glyph">@</span>
                 <span>
@@ -221,6 +240,11 @@ export function AppComposer({
               onChange(event.currentTarget.value)
             }}
             onKeyDown={onKeyDown}
+            onPaste={(event) => {
+              if (!attachments || disabled || !event.clipboardData.files.length) return
+              event.preventDefault()
+              attachments.onAdd(Array.from(event.clipboardData.files))
+            }}
             onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
             placeholder={placeholder}
             ref={fieldRef}
@@ -240,9 +264,9 @@ export function AppComposer({
           <button
             aria-label="Send message"
             className="zbd-composer-send zbd-app-composer-send"
-            data-ready={hasText ? '' : undefined}
+            data-ready={canSend ? '' : undefined}
             data-working={disabled ? '' : undefined}
-            disabled={disabled || !hasText}
+            disabled={disabled || !canSend}
             onClick={submit}
             type="button"
           >

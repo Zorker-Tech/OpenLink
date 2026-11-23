@@ -20,6 +20,7 @@ import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici'
 import { CodexAppServerRuntime, stageCodexPromptFiles } from './codex-runtime.js'
 import { workerPromptResources } from './bot-prompt-resources.js'
 import { askUserParameters, parseBotAnswer, prepareBotQuestion, type BotQuestionInput } from './bot-interaction.js'
+import { readBotWorkspaceAttachment } from './bot-attachment.js'
 import { piPromptProtocolInput } from './prompt-protocol.js'
 import { handleBrowserMcpRequest } from './browser-mcp.js'
 import { discoverInstructionResources } from './instruction-resources.js'
@@ -1189,6 +1190,17 @@ class SdkAgentRuntime {
             const saved = await this.requestUi({ method: 'vault-login', title, origin: origin.origin }, { signal }, false, response => response.vaultSaved === true)
             const result = { status: saved ? 'saved' : 'dismissed' }
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+          },
+        }), defineTool({
+          name: 'SendFile',
+          label: 'Attach a workspace file',
+          description: 'Attach a file the user asked to receive from this Bot workspace. Use a file you have checked. Do not attach credentials, environment secrets, or unrelated data.',
+          parameters: Type.Object({ path: Type.String({ minLength: 1, maxLength: 1024 }) }),
+          execute: async (_id, parameters: { path: string }) => {
+            const file = await readBotWorkspaceAttachment(this.worker.workspaceRoot, parameters.path)
+            const result = await this.manageBots({ kind: 'attachment', ...file })
+            if (result.attached !== true) throw new Error('The attachment could not be delivered')
+            return { content: [{ type: 'text' as const, text: 'File attached.' }], details: {} }
           },
         })] : []),
         defineTool({

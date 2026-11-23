@@ -2,6 +2,7 @@ import 'server-only'
 
 import { resolveAgentProviderRuntimeConfiguration } from '@/lib/ai-provider-configurations.server'
 import type { BotSummary } from '@/lib/bot-types'
+import type { BotAttachmentUpload } from '@/lib/bot-attachments'
 import {
   acceptBotPrompt,
   ensureBotBox,
@@ -167,9 +168,9 @@ export async function streamBotPrompt(
   }
 }
 
-export async function queueBotPrompt(bot: BotSummary, message: string, clientNonce: string, replyToId?: string) {
+export async function queueBotPrompt(bot: BotSummary, message: string, clientNonce: string, replyToId?: string, attachmentUploads?: BotAttachmentUpload[]) {
   try {
-    return await acceptBotPrompt({ agentId: bot.workAgentId, prompt: message, clientNonce, replyToId })
+    return await acceptBotPrompt({ agentId: bot.workAgentId, prompt: message, clientNonce, replyToId, ...(attachmentUploads ? { attachmentUploads } : {}) })
   } catch (error) {
     throw workHostRuntimeError(error)
   }

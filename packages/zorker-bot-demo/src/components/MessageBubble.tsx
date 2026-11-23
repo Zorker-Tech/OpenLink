@@ -29,6 +29,7 @@ export type MessageBubbleProps = {
   timestampLabel?: string
   renderContent?: (content: string) => ReactNode
   renderUserContent?: (content: string) => ReactNode
+  attachmentUrl?: string | undefined
   /** Where this message sits in a consecutive run by the same author. */
   groupPosition?: 'single' | 'start' | 'middle' | 'end'
   /** Toggle a reaction on this message. Omit to keep the transcript read-only. */
@@ -124,6 +125,7 @@ export function MessageBubble({
   timestampLabel,
   renderContent,
   renderUserContent,
+  attachmentUrl,
   groupPosition = 'single',
   onReact,
   onReply,
@@ -143,6 +145,14 @@ export function MessageBubble({
     setReactionState({ current: groups, rendered: [...rendered, ...nextByEmoji.values()] })
   }
   const attachment = entry.attachment
+  const attachmentLabel = attachment ? (
+    <>
+      <span aria-hidden="true" className="zbd-attachment-format">
+        {attachment.name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toUpperCase() ?? (attachment.kind === 'media' ? 'MEDIA' : 'FILE')}
+      </span>
+      <span className="zbd-attachment-name" title={attachment.name}>{attachment.name}</span>
+    </>
+  ) : null
   const markdown = !attachment && !isUser && renderContent !== undefined
   const [pickerOpen, setPickerOpen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -171,12 +181,13 @@ export function MessageBubble({
       data-group-position={groupPosition}
     >
       {attachment ? (
-        <div className="zbd-attachment-card" data-kind={attachment.kind}>
-          <span aria-hidden="true" className="zbd-attachment-format">
-            {attachment.name.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toUpperCase() ?? (attachment.kind === 'media' ? 'MEDIA' : 'FILE')}
-          </span>
-          <span className="zbd-attachment-name" title={attachment.name}>{attachment.name}</span>
-        </div>
+        <>
+          {attachmentUrl && attachment.kind === 'media' && /\.(?:png|jpeg|jpg|gif|webp)$/i.test(attachment.name) && (
+            <img src={`${attachmentUrl}?preview=1`} alt={attachment.name} loading="lazy" className="mb-2 max-h-52 max-w-full rounded-lg object-contain" onError={event => { event.currentTarget.hidden = true }} />
+          )}
+          {attachmentUrl ? <a className="zbd-attachment-card" data-kind={attachment.kind} href={attachmentUrl} download={attachment.name}>{attachmentLabel}</a>
+            : <div className="zbd-attachment-card" data-kind={attachment.kind}>{attachmentLabel}</div>}
+        </>
       ) : isUser ? renderUserContent?.(entry.content) ?? entry.content : renderContent ? renderContent(entry.content) : <RichText assetBase={assetBase} content={entry.content} />}
     </div>
   )

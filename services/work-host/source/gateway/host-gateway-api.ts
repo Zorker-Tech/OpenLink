@@ -11,6 +11,7 @@ import {
 } from "../shared/rpc/coordinator.ts";
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
+import { findBotAttachment, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
 import { HOST_ACCOUNT_SLOT } from "../shared/send-acceptance.ts";
 
 export const HOST_CAPABILITIES = [
@@ -203,17 +204,22 @@ export function createHostGatewayApi(
         call(transcript, "getActiveAgentId")() ??
         ports.rosterBookkeeping?.latestActiveAgentId ??
         "unknown";
+      const { attachmentUploads, ...messageArgs } = args;
+      const isGroupRoom = call(transcript, "listAgentsSync")().find((agent: any) => agent.id === agentId)?.isGroup === true;
+      if (attachmentUploads !== undefined && (!acceptOnly || isGroupRoom || !ports.botRuntime?.readBinding(agentId))) {
+        throw new Error('Bot attachments require a provisioned direct conversation');
+      }
+      const files = attachmentUploads === undefined ? undefined : await stageBotAttachmentUploads(agentId, attachmentUploads);
       call(observability, "reportMessageSent")({
-        ...args,
+        ...messageArgs,
         agentId,
-        isGroupRoom: call(transcript, "listAgentsSync")()
-          .find((agent: any) => agent.id === agentId)?.isGroup === true
+        isGroupRoom,
       });
       await call(transcript, "sendPrompt")(args.prompt, {
         agentId: args.agentId,
         directAddressedAcceptance: acceptOnly || args.directAddressedAcceptance,
-        attachmentPaths: args.attachmentPaths ?? [],
-        attachmentNames: args.attachmentNames ?? [],
+        attachmentPaths: files?.map(file => file.path) ?? args.attachmentPaths ?? [],
+        attachmentNames: files?.map(file => file.name) ?? args.attachmentNames ?? [],
         richText: args.richText,
         replyToId: args.replyToId,
         clientNonce: args.clientNonce,
@@ -787,6 +793,10 @@ export function createHostGatewayApi(
       return ports.botRuntime.accountVault.configure(args);
     },
     submitBotVaultLogin: botVaultSubmission(ports.botRuntime, { read: (agentId) => call(transcript, "getAgentTranscript")(agentId) }),
+    readBotAttachment: async (args: { agentId?: string; entryId?: string }) => {
+      if (typeof args?.agentId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(args.agentId) || typeof args.entryId !== 'string' || !args.entryId.length || args.entryId.length > 256) return null;
+      return findBotAttachment(args.agentId, await call(transcript, "getAgentTranscript")(args.agentId), args.entryId);
+    },
     receiveBotConnectorEvent: async (args: { agentId?: string; botId?: string }) => {
       const runtime = ports.botRuntime;
       if (!runtime?.connectors || typeof args?.agentId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(args.agentId)) {

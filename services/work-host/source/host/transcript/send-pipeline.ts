@@ -318,6 +318,7 @@ export class SendPipeline {
           messageEntryId = entry.entry.id;
           echoes.push(entry);
         }
+        if (settings.queueUserTurn) messageEntryId ??= echoes[0]?.entry.id;
         if (settings.queueUserTurn && (!durable || messageEntryId === undefined)) {
           throw new Error('The user message could not be stored');
         }
@@ -348,7 +349,7 @@ export class SendPipeline {
         !this.tm.groupChat.isGroupSession(session);
       if (ackOwed)
         this.tm.ackObligations.recordAckObligationSend(session, acceptedAtMs);
-      if (ackOwed && durable && settings.requireQuickBotReply && messageEntryId) {
+      if (ackOwed && durable && settings.requireQuickBotReply && messageEntryId && cleanPrompt) {
         this.tm.ackObligations.armQuickBotReply(session, messageEntryId, cleanPrompt, acceptedAtMs, attachmentPaths.length > 0);
       }
       const ackGuardHandle = this.tm.ackObligations.armSendGuard(
@@ -452,6 +453,10 @@ export class SendPipeline {
         selectedImages: imageInputs,
         selectedVideos: videoInputs,
         fileAttachmentPaths: filePaths,
+        attachmentNames: new Map(attachmentPaths.flatMap((path, index) => {
+          const name = attachmentNames[index];
+          return typeof name === 'string' ? [[path, name] as const] : [];
+        })),
         attachedFileSizes: fileSizes,
         ...(trace?.context == null ? {} : { traceCtx: trace.context }),
         acceptedAtMs,

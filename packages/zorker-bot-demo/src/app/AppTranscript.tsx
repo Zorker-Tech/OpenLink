@@ -48,6 +48,7 @@ export type AppTranscriptProps = {
   replyTargetId?: string
   unreadAfter?: number
   renderMessage?: (content: string) => ReactNode
+  getAttachmentUrl?: (entry: Extract<TranscriptEntry, { kind: 'agent-message' | 'user-message' }>) => string | undefined
   renderConfirmation?: (entry: Extract<TranscriptEntry, { kind: 'confirmation' }>) => ReactNode
   renderPrompt?: (content: string) => ReactNode
   renderGroupAuthor?: (author: { id: string; name: string }) => ReactNode
@@ -78,6 +79,7 @@ export function AppTranscript({
   replyTargetId,
   unreadAfter,
   renderMessage,
+  getAttachmentUrl,
   renderConfirmation,
   renderPrompt,
   renderGroupAuthor,
@@ -118,6 +120,7 @@ export function AppTranscript({
             {entry.replyTo && renderReplyReference ? <div className="zbd-app-message-reference" data-side={entry.kind === 'user-message' ? 'user' : 'agent'}>{renderReplyReference(entry)}</div> : null}
             <MessageBubble
               assetBase={assetBase}
+              attachmentUrl={entry.attachment ? getAttachmentUrl?.(entry) : undefined}
               entry={entry}
               groupPosition={groupPosition}
               onReact={onReact}

@@ -1,4 +1,5 @@
 import 'server-only'
+import type { BotAttachmentUpload } from '@/lib/bot-attachments'
 import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
 
@@ -606,6 +607,7 @@ export async function acceptBotPrompt(input: {
   prompt: string
   clientNonce: string
   replyToId?: string
+  attachmentUploads?: BotAttachmentUpload[]
 }): Promise<{ accepted: true; entryId: string }> {
   let failure: WorkHostError | undefined
   try {
@@ -627,6 +629,10 @@ export async function acceptBotPrompt(input: {
     return { accepted: true, entryId: status.record.echoEntryId }
   }
   throw failure ?? new WorkHostError('The send could not be confirmed', 503, 'sendPrompt')
+}
+
+export function readBotAttachment(agentId: string, entryId: string) {
+  return request<{ filename: string; contentBase64: string; mediaType: string } | null>('readBotAttachment', { agentId, entryId }, { timeoutMs: 15_000 })
 }
 
 export async function getBotAgentAvatar(agentId: string, version?: string | null): Promise<WorkHostAvatar | null> {

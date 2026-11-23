@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { parseBotAttachmentUploads } from '@/lib/bot-attachments'
+import { readBoundedBody } from '@/lib/read-bounded-body'
 import type { BotStreamUpdate, BotTranscriptEntry } from '@/lib/bot-transcript'
 import { botUpdatesFromWorkHostFrame } from '@/lib/bot-work-host-stream'
 import { ensureBotRuntimeProjection, getBot } from '@/lib/bots'
@@ -54,16 +56,20 @@ export async function POST(
 
   // Validate the turn before touching the runtime: an invalid request must
   // not warm or provision a Bot sandbox.
-  let body: { message?: unknown; clientNonce?: unknown; replyToId?: unknown; acceptOnly?: unknown }
+  let body: { message?: unknown; clientNonce?: unknown; replyToId?: unknown; acceptOnly?: unknown; attachmentUploads?: unknown }
   try {
-    const payload: unknown = await request.json()
+    const data = await readBoundedBody(request, 12_000_000)
+    if (!data) return errorResponse('INVALID_BODY', 413)
+    const payload: unknown = JSON.parse(data.toString('utf8'))
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return errorResponse('INVALID_BODY', 400)
     body = payload
   } catch {
     return errorResponse('INVALID_BODY', 400)
   }
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 10_000) : ''
-  if (!message) return errorResponse('MESSAGE_REQUIRED', 400)
+  const attachments = body.attachmentUploads === undefined ? undefined : parseBotAttachmentUploads(body.attachmentUploads)
+  if (attachments === null || (attachments && (found.kind !== 'bot' || body.acceptOnly !== true))) return errorResponse('BOT_ATTACHMENTS_INVALID', 400)
+  if (!message && !attachments?.length) return errorResponse('MESSAGE_REQUIRED', 400)
   const clientNonce = typeof body.clientNonce === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.clientNonce)
     ? body.clientNonce
     : undefined
@@ -118,7 +124,7 @@ export async function POST(
   let upstream: Response
   try {
     if (body.acceptOnly === true && clientNonce) {
-      const receipt = await queueBotPrompt(bot, message, clientNonce, replyToId || undefined)
+      const receipt = await queueBotPrompt(bot, message, clientNonce, replyToId || undefined, attachments)
       return Response.json(receipt, { headers: { 'Cache-Control': 'no-store' } })
     }
     upstream = await streamBotPrompt(bot, message, clientNonce, replyToId || undefined)

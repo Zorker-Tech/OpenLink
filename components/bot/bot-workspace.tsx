@@ -17,6 +17,7 @@ import {
 import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
 import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
+import { BOT_ATTACHMENT_BYTES, BOT_ATTACHMENT_LIMIT, type BotAttachmentUpload } from '@/lib/bot-attachments'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
 import { BotMarkdown, BotPrompt } from '@/components/bot/bot-markdown'
@@ -41,7 +42,19 @@ import {
   type BotPendingBeat,
   type BotTranscriptEntry,
 } from '@/lib/bot-transcript'
-import { useLocale } from '@/lib/i18n/client'
+import { useLocale, useT } from '@/lib/i18n/client'
+
+function serializeBotAttachment(file: File): Promise<BotAttachmentUpload> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return reject(new Error('The attachment could not be read'))
+      resolve({ filename: file.name, contentBase64: reader.result.split(',')[1] ?? '' })
+    }
+    reader.onerror = () => reject(new Error('The attachment could not be read'))
+    reader.readAsDataURL(file)
+  })
+}
 import { botDetailFromTimeline, decodeBotTimelineCache, encodeBotTimelineCache, mergeBotTimelineSnapshot } from '@/lib/bot-transcript-cache'
 import { useSidebarCollapsed } from '@/lib/use-sidebar-collapsed'
 import { ArrowDown, Reply } from 'lucide-react'
@@ -215,6 +228,7 @@ function friendlyRuntimeError(value: string): string {
     BOT_PROJECTION_RECOVERY_FAILED: 'The Bot project could not be recovered.',
     BOT_GROUP_MEMBERS_UNAVAILABLE: 'No group member computer is available yet.',
     BOT_CONFIRMATION_FAILED: 'The answer could not be delivered to the Bot.',
+    BOT_ATTACHMENTS_INVALID: 'The attachments cannot be sent in this conversation.',
     BOT_REACTION_FAILED: 'The reaction could not be saved.',
     BOT_TRANSCRIPT_WRITE_FAILED: 'The Bot transcript could not be saved.',
     BOT_ROUTINE_WRITE_FAILED: 'The routine could not be saved.',
@@ -249,6 +263,7 @@ export function BotWorkspace({
   workHostReady,
 }: BotWorkspaceProps) {
   const locale = useLocale()
+  const t = useT()
   const reducedMotion = useReducedMotion()
   const transcriptRef = useRef<HTMLDivElement>(null)
   const followingLatestRef = useRef(true)
@@ -277,6 +292,7 @@ export function BotWorkspace({
   const [detailFailures, setDetailFailures] = useState<Record<string, boolean>>({})
   const [warmingMap, setWarmingMap] = useState<Record<string, boolean>>({})
   const [draft, setDraft] = useState('')
+  const [attachmentDrafts, setAttachmentDrafts] = useState<Record<string, File[]>>({})
   const [replyTarget, setReplyTarget] = useState<{ botId: string; id: string; excerpt: string } | null>(null)
   const [awayFromLatest, setAwayFromLatest] = useState(false)
   const sendQueues = useRef(new Map<string, Promise<void>>())
@@ -893,10 +909,27 @@ export function BotWorkspace({
     return <BotInteractionCard key={question.id} question={question} onResolve={onResolve} />
   }
 
+  const addBotAttachments = (botId: string, files: File[]) => {
+    if (!files.length) return
+    const existing = attachmentDrafts[botId] ?? []
+    if (existing.length + files.length > BOT_ATTACHMENT_LIMIT || files.some(file => !file.size || file.size > BOT_ATTACHMENT_BYTES || file.name.length > 240)) {
+      setError(t('最多添加 4 个附件，每个文件不超过 2 MiB。'))
+      return
+    }
+    setAttachmentDrafts(current => ({ ...current, [botId]: [...(current[botId] ?? []), ...files] }))
+    setError(null)
+  }
+
   const sendMessage = useCallback(() => {
     const content = draft.trim().slice(0, 10_000)
-    if (!content || !activeBot || !activeDetail?.runtimeReady) return
+    if (!activeBot || !activeDetail?.runtimeReady) return
     const botId = activeBot.id
+    const files = activeBot.kind === 'bot' ? attachmentDrafts[botId] ?? [] : []
+    if (!content && !files.length) return
+    if (files.length > BOT_ATTACHMENT_LIMIT) {
+      setError(t('最多添加 4 个附件，每个文件不超过 2 MiB。'))
+      return
+    }
     const sentReply = activeReply
     const clientNonce = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
@@ -907,9 +940,10 @@ export function BotWorkspace({
     followingLatestRef.current = true
     setAwayFromLatest(false)
     setDraft('')
+    if (files.length) setAttachmentDrafts(current => ({ ...current, [botId]: [] }))
     setReplyTarget(null)
     setError(null)
-    setDetails((previous) => {
+    if (content) setDetails((previous) => {
       const detail = previous[botId]
       if (!detail) return previous
       return { ...previous, [botId]: { ...detail, transcript: [...detail.transcript, optimistic] } }
@@ -917,10 +951,11 @@ export function BotWorkspace({
 
     const submit = async () => {
       try {
+        const uploads = files.length ? await Promise.all(files.map(serializeBotAttachment)) : undefined
         const send = () => fetch(`/api/bots/${encodeURIComponent(botId)}/prompt`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: content, clientNonce, replyToId: sentReply?.id, acceptOnly: true }),
+          body: JSON.stringify({ message: content, clientNonce, replyToId: sentReply?.id, acceptOnly: true, ...(uploads ? { attachmentUploads: uploads } : {}) }),
         })
         const response = await send().catch(send)
         const receipt = await response.json().catch(() => null) as {
@@ -930,14 +965,15 @@ export function BotWorkspace({
           throw new Error(friendlyRuntimeError(receipt?.error?.message || 'BOT_RUNTIME_UNAVAILABLE'))
         }
         const entryId = receipt.entryId
-        setDetails((previous) => {
+        if (content) setDetails((previous) => {
           const detail = previous[botId]
           if (!detail || detail.transcript.some(entry => entry.id === entryId)) return previous
           return { ...previous, [botId]: { ...detail, transcript: reconcileOptimisticUserEntry(detail.transcript, { ...optimistic, id: entryId }) } }
         })
       } catch (sendError) {
+        if (files.length) setAttachmentDrafts(current => ({ ...current, [botId]: [...files, ...(current[botId] ?? [])] }))
         if (activeIdRef.current === botId) {
-          setDraft(current => current ? `${content}\n\n${current}` : content)
+          if (content) setDraft(current => current ? `${content}\n\n${current}` : content)
           setReplyTarget(current => current ?? sentReply)
           setError(sendError instanceof Error ? friendlyRuntimeError(sendError.message) : 'The message could not be sent.')
         }
@@ -955,7 +991,7 @@ export function BotWorkspace({
     void queued.finally(() => {
       if (sendQueues.current.get(botId) === queued) sendQueues.current.delete(botId)
     })
-  }, [activeBot, activeDetail?.runtimeReady, activeReply, draft])
+  }, [activeBot, activeDetail?.runtimeReady, activeReply, attachmentDrafts, draft, t])
 
   const openPalette = useCallback((view: 'search' | 'create' = 'search') => {
     setComputerOpen(false)
@@ -1203,6 +1239,7 @@ export function BotWorkspace({
                       </div>
                     ) : null}
                     <AppTranscript
+                      getAttachmentUrl={(entry) => `/api/bots/${encodeURIComponent(activeBot.id)}/attachments/${encodeURIComponent(entry.id)}`}
                       renderConfirmation={(entry) => renderBotInteraction(activeBot.id, entry.confirmation)}
                       assetBase={ASSET_BASE}
                       cardStatus="done"
@@ -1299,6 +1336,13 @@ export function BotWorkspace({
                     renderBotInteraction(activeBot.id, { ...question, status: 'pending' })
                   ))}
                   <AppComposer
+                    {...(activeBot.kind === 'bot' ? { attachments: {
+                      names: (attachmentDrafts[activeBot.id] ?? []).map(file => file.name),
+                      pickLabel: t('添加附件'),
+                      removeLabel: (name: string) => t('移除附件 {name}', { name }),
+                      onAdd: (files: File[]) => addBotAttachments(activeBot.id, files),
+                      onRemove: (index: number) => setAttachmentDrafts(current => ({ ...current, [activeBot.id]: (current[activeBot.id] ?? []).filter((_, position) => position !== index) })),
+                    } } : {})}
                     disabled={!activeDetail?.runtimeReady}
                     displayName={activeBot.name}
                     groupMembers={activeBot.kind === 'group' ? activeBot.members : undefined}

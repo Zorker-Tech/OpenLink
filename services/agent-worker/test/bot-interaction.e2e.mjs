@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,10 @@ const fields = [
   { id: 'stage', label: 'Stage', kind: 'select', options: ['Draft', 'Review'], required: true },
 ]
 const vault = process.argv.includes('--vault')
+const attachment = process.argv.includes('--attachment')
+const uploadId = randomUUID()
+const inputBytes = Buffer.from('A project note.')
+const outputBytes = 'A deliverable.'
 
 async function listen(server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -30,12 +34,14 @@ const model = createServer((request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
-    resumed = body.messages.some(message => message.role === 'tool' && (vault
-      ? String(message.content).includes('"status":"saved"')
-      : String(message.content).includes('Launch plan') && String(message.content).includes('Review')))
+    resumed = body.messages.some(message => message.role === 'tool' && (attachment
+      ? String(message.content).includes('File attached.')
+      : vault ? String(message.content).includes('"status":"saved"')
+        : String(message.content).includes('Launch plan') && String(message.content).includes('Review')))
     const call = {
       index: 0, id: 'call_form_fixture', type: 'function',
-      function: vault
+      function: attachment ? { name: 'SendFile', arguments: JSON.stringify({ path: 'output.txt' }) }
+        : vault
         ? { name: 'RequestVaultLogin', arguments: JSON.stringify({ name: 'Example', origin: 'https://example.com' }) }
         : { name: 'AskUser', arguments: JSON.stringify({ title: 'Project details', mode: 'form', fields }) },
     }
@@ -56,6 +62,7 @@ await new Promise(resolve => probe.close(resolve))
 const root = await mkdtemp(join(tmpdir(), 'openlink-form-smoke-'))
 const workspace = join(root, 'workspace')
 await mkdir(workspace)
+if (attachment) await writeFile(join(workspace, 'output.txt'), outputBytes)
 const token = randomUUID()
 const origin = 'http://127.0.0.1:' + port
 const worker = spawn(process.execPath, [fileURLToPath(new URL('../dist/main.js', import.meta.url))], {
@@ -94,7 +101,11 @@ try {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(12_000),
   })
-  const response = await post('/v1/events', { message: vault ? 'Let me save this website login.' : 'Ask for project details in a form.' })
+  const response = await post('/v1/events', attachment ? {
+    message: 'Read the note and send me output.txt.',
+    attachments: [{ type: 'file', uploadId, batchId: randomUUID(), filename: 'note.txt', mediaType: 'text/plain',
+      sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') }],
+  } : { message: vault ? 'Let me save this website login.' : 'Ask for project details in a form.' })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -122,10 +133,19 @@ try {
         assert(!Object.hasOwn(event, 'value'))
         answered = true
       }
+      if (attachment && event.type === 'openlink_bot_management' && event.parameters?.kind === 'attachment') {
+        asked = true
+        assert.equal(event.parameters.filename, 'output.txt')
+        assert.equal(Buffer.from(event.parameters.contentBase64, 'base64').toString(), outputBytes)
+        const accepted = await post('/v1/management/resolve', { id: event.id, result: { attached: true } })
+        assert(accepted.ok)
+        answered = true
+      }
     }
   }
   assert(asked && answered && resumed, 'Expected the same model turn to resume with the submitted form')
-  console.log(vault ? 'Pi vault request and receipt-only continuation passed.' : 'Pi form request, validation, and continuation passed.')
+  if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
+  console.log(attachment ? 'Pi attachment transport and SendFile passed.' : vault ? 'Pi vault request and receipt-only continuation passed.' : 'Pi form request, validation, and continuation passed.')
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])
