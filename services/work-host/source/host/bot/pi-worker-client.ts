@@ -125,6 +125,13 @@ export class PiWorkerClient {
     if (!response.ok) throw new PiWorkerError('The worker could not receive the management result', response.status, false);
   }
 
+  runSubagent(task: string, signal: AbortSignal): Promise<Response> {
+    return fetch(`${this.binding.workerUrl}/v1/subagents/run`, {
+      method: 'POST', headers: this.headers(), body: JSON.stringify({ task }),
+      cache: 'no-store', redirect: 'error', signal,
+    });
+  }
+
   /**
    * Ask the worker's model for a short task title. This is deliberately
    * separate from the turn: a title failure must never fail or delay the work,

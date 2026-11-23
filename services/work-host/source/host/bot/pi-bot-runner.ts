@@ -59,7 +59,7 @@ export interface PiBotRunStepOptions {
   readonly groupAttachments?: BotGroupAttachmentAccess;
   readonly transcribeAudio?: ReturnType<typeof createBotAudioTranscriber>;
   readonly synthesizeSpeech?: NonNullable<ReturnType<typeof createBotSpeechSynthesizer>>;
-  readonly manageBot?: (callId: string, parameters: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  readonly manageBot?: (callId: string, parameters: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
   /** Hand a specific focus to a sibling Bot's inspiration subscription. */
@@ -289,7 +289,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
               result = { outcome: 'unavailable' };
             } else if (parameters.kind === 'meeting-read' && !direct) {
               result = { status: 'unavailable' };
-            } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
+            } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters, context.signal).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
           }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });
           await client.resolveManagement(event.id, result, groupMember).catch(() => undefined);

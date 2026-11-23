@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { projectBotTasks, projectBotTaskSteps } from '../../lib/bot-task-history.ts'
+import { projectBotTasks, projectBotTaskSteps, projectBotTaskDetails } from '../../lib/bot-task-history.ts'
 import { botUpdatesFromWorkHostFrame } from '../../lib/bot-work-host-stream.ts'
 
 test('combines delegated tasks and durable runs without exposing private command or tool details', () => {
@@ -46,6 +46,13 @@ test('subagent details show only tool identifiers and statuses', () => {
     { name: 'bash', status: 'running' },
     { name: 'compute', status: 'failed' },
   ])
+})
+
+test('subagent results only come from the completed result record', () => {
+  assert.deepEqual(projectBotTaskDetails([
+    { kind: 'assistant-text', text: 'Draft output' },
+    { kind: 'subagent-result', text: 'Verified findings' },
+  ]), { steps: [], result: 'Verified findings' })
 })
 
 test('task events invalidate a snapshot without forwarding their payloads', () => {

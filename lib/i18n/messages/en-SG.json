@@ -1464,5 +1464,6 @@
   "任务记录暂不可用。": "Task history is temporarily unavailable.",
   "部分任务记录暂不可用。": "Some task records are unavailable.",
   "暂无进行中的任务。": "No active tasks.",
-  "暂无后台任务记录。": "No background task history."
+  "暂无后台任务记录。": "No background task history.",
+  "子代理结果": "Subagent result"
 }

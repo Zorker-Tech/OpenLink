@@ -1,5 +1,5 @@
 import { getBot } from '@/lib/bots'
-import { projectBotTasks, projectBotTaskSteps, type BotTaskSource } from '@/lib/bot-task-history'
+import { projectBotTasks, projectBotTaskDetails, type BotTaskSource } from '@/lib/bot-task-history'
 import { getBotAgentAutomations, getBotAsyncTasks, getBotInspiration, getBotSubagentOutline, getBotSubagents } from '@/lib/work-host-client.server'
 import { createClient } from '@/utils/supabase/server'
 
@@ -22,7 +22,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ bot_
       const subagents = await getBotSubagents(bot.workAgentId, signal)
       const owned = Array.isArray(subagents) && subagents.some(item => item?.subagentId === subagentId)
       if (!owned) return reply({ status: 'not-found' }, 404)
-      return reply({ steps: projectBotTaskSteps(await getBotSubagentOutline(subagentId, signal)) })
+      return reply(projectBotTaskDetails(await getBotSubagentOutline(bot.workAgentId, subagentId, signal)))
     } catch {
       return reply({ status: 'unavailable' }, 502)
     }

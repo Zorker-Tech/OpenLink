@@ -137,6 +137,15 @@ segments to Work Host and uses the configured audio transcription service when
 available. You can play recordings, read available transcriptions and request a
 Bot summary from the meeting recap in the conversation.
 
+### Bot subagents
+
+A Bot in a direct conversation can delegate focused workspace checks through
+`ManageSubagent`. Each delegated task runs in its own Pi conversation using
+the Bot's model and read-only workspace tools. The parent can start multiple
+tasks, wait for results, check their status later, or cancel them. The Bot's
+Tasks tab shows retained results and tool steps. A host restart marks unfinished
+work interrupted and preserves completed results.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted

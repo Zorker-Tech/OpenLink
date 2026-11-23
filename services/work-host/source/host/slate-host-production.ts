@@ -12,6 +12,7 @@ import { SlateHost, type HostExtensionRegistry, type HostRunnerComposition } fro
 import { getSlateAgentsRootDir } from "./storage/agent-paths.ts"
 import { BotRuntimeStore, type BotRuntimeBinding } from "./bot/bot-runtime-store.ts"
 import { createBotRuntimeGateway } from "./bot/bot-runtime-gateway.ts"
+import { BotSubagents } from "./bot/bot-subagents.ts"
 import { createBotAudioTranscriber } from "./bot/bot-audio-transcription.ts"
 import { readBotMeeting } from "./bot/bot-meetings.ts"
 import { createBotSpeechSynthesizer } from "./bot/bot-speech.ts"
@@ -50,7 +51,11 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
   // Bot bindings live beside their agent stores, so a Work-host data-root
   // restore restores the Bot links with the transcripts they belong to.
   const botRuntimeStore = new BotRuntimeStore(getSlateAgentsRootDir())
-  const botRuntime = createBotRuntimeGateway(botRuntimeStore)
+  let publishSubagents: ((event: unknown) => unknown) | undefined
+  const subagents = new BotSubagents(botRuntimeStore.rootDir, agentId => botRuntimeStore.read(agentId), agentId => {
+    publishSubagents?.({ channel: 'subagents', payload: { parentAgentId: agentId, subagents: subagents.list(agentId) } })
+  })
+  const botRuntime = { ...createBotRuntimeGateway(botRuntimeStore), subagents }
   const transcribeAudio = createBotAudioTranscriber()
   const synthesizeSpeech = createBotSpeechSynthesizer()
   const mcpAuthCompletion = new HostMcpAuthCompletion({
@@ -91,6 +96,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
       return extensions
     },
     createRunnerComposition({ extensions: started, emitGatewayEvent }) {
+      publishSubagents = emitGatewayEvent
       return createHostRunnerComposition<SlateAgentRunner>({
         extensions: started,
         ctx: ports.runnerContext,
@@ -121,7 +127,10 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               ...(synthesizeSpeech ? { synthesizeSpeech } : {}),
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
-              manageBot: async (id, parameters) => {
+              manageBot: async (id, parameters, signal) => {
+                if (parameters.kind === 'subagent') {
+                  return groupMember ? { status: 'unavailable' } : subagents.handle(binding.agentId, parameters, signal, id)
+                }
                 if (parameters.kind === 'meeting-read') {
                   if (groupMember) return { status: 'unavailable' }
                   const transcript = started.api('transcript') as Record<string, any>

@@ -2,7 +2,7 @@
 
 import { ArrowLeft, Clock3, Cloud, Sparkles, Terminal, Users } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import type { BotTask, BotTaskSnapshot, BotTaskStep } from '@/lib/bot-task-history'
+import type { BotTask, BotTaskDetails, BotTaskSnapshot } from '@/lib/bot-task-history'
 import { useLocale, useT } from '@/lib/i18n/client'
 
 const taskIcons = { subagent: Users, command: Terminal, 'cloud-agent': Cloud, routine: Clock3, proactive: Sparkles }
@@ -23,11 +23,12 @@ export function BotTaskPanel({ botId, revision }: { botId: string; revision: num
   const [limit, setLimit] = useState(20)
   const [activeOnly, setActiveOnly] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
-  const [steps, setSteps] = useState<BotTaskStep[] | null>(null)
+  const [details, setDetails] = useState<BotTaskDetails | null>(null)
   const [stepsError, setStepsError] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const task = snapshot?.tasks.find(task => task.id === selected)
   const subagentId = task?.subagentId
+  const steps = details?.steps
   const rows = snapshot?.tasks.filter(task => !activeOnly || active(task))
   const dateTime = useMemo(() => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }), [locale])
 
@@ -68,9 +69,9 @@ export function BotTaskPanel({ botId, revision }: { botId: string; revision: num
       try {
         const response = await fetch(url + '?' + new URLSearchParams({ subagent: subagentId }), { signal: controller.signal })
         if (!response.ok) throw new Error('Task steps unavailable')
-        const body = await response.json() as { steps: BotTaskStep[] }
+        const body = await response.json() as BotTaskDetails
         if (!controller.signal.aborted) {
-          setSteps(body.steps)
+          setDetails(body)
           setStepsError(false)
         }
       } catch {
@@ -89,7 +90,7 @@ export function BotTaskPanel({ botId, revision }: { botId: string; revision: num
         <h3 className="break-words text-sm font-semibold">{task.title ?? t(kindLabels[task.kind])}</h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-xs">
           <dt className="text-[var(--app-muted)]">{t('状态')}</dt><dd>{t(statusLabels[task.status])}</dd>
-          {task.startedAtMs ? <><dt className="text-[var(--app-muted)]">{t('开始时间')}</dt><dd>{dateTime.format(task.startedAtMs)}</dd></> : null}
+          {task.startedAtMs && task.status !== 'queued' ? <><dt className="text-[var(--app-muted)]">{t('开始时间')}</dt><dd>{dateTime.format(task.startedAtMs)}</dd></> : null}
           {task.finishedAtMs ? <><dt className="text-[var(--app-muted)]">{t('结束时间')}</dt><dd>{dateTime.format(task.finishedAtMs)}</dd></> : null}
           {task.trigger ? <><dt className="text-[var(--app-muted)]">{t('触发方式')}</dt><dd>{t(triggerLabels[task.trigger])}</dd></> : null}
           {task.messageCount ? <><dt className="text-[var(--app-muted)]">{t('发送的消息')}</dt><dd>{task.messageCount}</dd></> : null}
@@ -105,6 +106,10 @@ export function BotTaskPanel({ botId, revision }: { botId: string; revision: num
             <span className="shrink-0 text-[var(--app-muted)]">{t(statusLabels[step.status])}</span>
           </li>)}
         </ol> : steps && !stepsError ? <p className="text-xs text-[var(--app-muted)]">{t('暂无可显示的执行步骤。')}</p> : null}
+      </section> : null}
+      {details?.result ? <section aria-label={t('子代理结果')} className="mt-4">
+        <h4 className="mb-2 text-sm font-semibold">{t('子代理结果')}</h4>
+        <p className="whitespace-pre-wrap break-words rounded-xl border border-[var(--app-border)] px-3 py-2 text-sm">{details.result}</p>
       </section> : null}
     </section>
   }
@@ -137,7 +142,7 @@ export function BotTaskPanel({ botId, revision }: { botId: string; revision: num
             type="button"
             className="flex w-full items-start gap-2.5 rounded-xl px-3 py-2.5 text-start hover:bg-[var(--app-hover)]"
             onClick={() => {
-              setSteps(null)
+              setDetails(null)
               setStepsError(false)
               setSelected(task.id)
             }}

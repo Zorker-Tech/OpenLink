@@ -328,8 +328,8 @@ export function getBotSubagents(agentId: string, signal?: AbortSignal) {
   return request<{ subagentId?: string }[]>('getSubagents', { id: agentId }, { timeoutMs: 20_000, signal })
 }
 
-export function getBotSubagentOutline(subagentId: string, signal?: AbortSignal) {
-  return request<unknown>('getConversationOutline', { id: subagentId }, { timeoutMs: 20_000, signal })
+export function getBotSubagentOutline(parentAgentId: string, subagentId: string, signal?: AbortSignal) {
+  return request<unknown>('getConversationOutline', { parentAgentId, id: subagentId }, { timeoutMs: 20_000, signal })
 }
 
 export async function createBotAgentAutomation(

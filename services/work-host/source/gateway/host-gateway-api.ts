@@ -628,8 +628,11 @@ export function createHostGatewayApi(
       call(transcript, "importAgentWorkflowUrl")(args.id, args.url, args.name),
     portAgentLocalSkills: (args: any) =>
       call(transcript, "portAgentLocalSkills")(args.id),
-    getConversationOutline: (args: any) =>
-      call(transcript, "getConversationOutline")(args.id),
+    getConversationOutline: (args: any) => {
+      const delegated = typeof args?.parentAgentId === 'string' && typeof args?.id === 'string'
+        ? ports.botRuntime?.subagents?.outline(args.parentAgentId, args.id) : undefined;
+      return delegated ?? call(transcript, "getConversationOutline")(args.id);
+    },
 
     skillsCatalog: () => call(setup, "skillsCatalog")(),
     syncPluginSkills: () =>
@@ -662,8 +665,16 @@ export function createHostGatewayApi(
     getListenerConnectUrl: async (args: any) => ({
       url: await call(schedules, "getListenerConnectUrl")(args.platform)
     }),
-    getSubagents: (args: any) => call(transcript, "getSubagents")(args.id),
-    getAsyncTasks: (args: any) => call(transcript, "getAsyncTasks")(args.id),
+    getSubagents: async (args: any) => [
+      ...await call(transcript, "getSubagents")(args.id),
+      ...ports.botRuntime?.subagents?.list(args.id) ?? [],
+    ],
+    getAsyncTasks: async (args: any) => [
+      ...await call(transcript, "getAsyncTasks")(args.id),
+      ...ports.botRuntime?.subagents?.list(args.id).filter(row => row.status === 'running').map(row => ({
+        kind: 'subagent', id: row.subagentId, label: row.title, status: row.status, startedAtMs: row.startedAtMs,
+      })) ?? [],
+    ],
     setAgentAvatarBytes: (args: any) =>
       call(transcript, "setAgentAvatarBytes")(
         args.id,
@@ -806,8 +817,9 @@ export function createHostGatewayApi(
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
       return ports.botRuntime.status(args);
     },
-    releaseBotBox: (args: any) => {
+    releaseBotBox: async (args: any) => {
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
+      if (typeof args?.agentId === 'string') await ports.botRuntime.subagents?.cancelAll(args.agentId).catch(() => undefined);
       return ports.botRuntime.release(args);
     },
     respondBotExtensionUi: (args: any) => {

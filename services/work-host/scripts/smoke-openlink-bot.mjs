@@ -51,6 +51,12 @@ const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const recognizedSpeech = 'Please check the launch schedule.'
 const meetingSummary = 'Action item: check the launch schedule.'
+const delegatedParentPrompt = 'Delegate a local workspace review.'
+const delegatedTask = 'Read the project notes and report the approved plan.'
+const delegatedResult = 'The workspace review verified the approved plan.'
+let delegatedId
+let releaseDelegated
+const delegatedGate = new Promise(resolve => { releaseDelegated = resolve })
 let resolveMeetingRead
 const meetingRead = new Promise(resolve => { resolveMeetingRead = resolve })
 const callSdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
@@ -151,6 +157,14 @@ const substrateUrl = `http://127.0.0.1:${substratePort}`
 const substrate = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', substrateUrl)
+    if (request.method === 'POST' && url.pathname === '/v1/subagents/run') {
+      assert((await readJson(request)).task === delegatedTask, 'The subagent did not receive the delegated task')
+      response.writeHead(200, { 'content-type': 'application/x-ndjson' })
+      response.write(JSON.stringify({ type: 'step', id: 'read-notes', name: 'read_workspace_text', status: 'pending' }) + '\n')
+      await delegatedGate
+      response.write(JSON.stringify({ type: 'step', id: 'read-notes', name: 'read_workspace_text', status: 'done' }) + '\n')
+      return response.end(JSON.stringify({ type: 'result', text: delegatedResult }) + '\n')
+    }
     if (request.method === 'POST' && url.pathname === '/voice/realtime/calls') {
       const chunks = []
       for await (const chunk of request) chunks.push(chunk)
@@ -205,6 +219,11 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'start-delegated-fixture') {
+        assert(body.result.status === 'running', 'The Bot did not receive a started subagent')
+        delegatedId = body.result.taskId
+        return response.writeHead(204).end()
+      }
       if (body.id === 'read-meeting-fixture') {
         assert(body.result?.speech?.text === recognizedSpeech, 'The Worker did not read the saved meeting transcript')
         resolveMeetingRead()
@@ -347,6 +366,12 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === delegatedParentPrompt) {
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'start-delegated-fixture', parameters: {
+          kind: 'subagent', action: 'start', title: 'Review the workspace', task: delegatedTask,
+        } }) + '\n')
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message.startsWith('Summarize the saved meeting ')) {
         const meetingId = body.message.split(' ')[4].replace(/\.$/, '')
         response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'read-meeting-fixture', parameters: { kind: 'meeting-read', meetingId, index: 0 } }) + '\n')
@@ -892,6 +917,25 @@ try {
   assert(history.some(hit => hit.agentId === agentId && hit.kind === 'message' && hit.snippet.includes(meetingSummary)), 'Meeting summary was not searchable')
   const attachments = await request(baseUrl, 'searchBotHistory', { agentIds: [groupAgentId], query: 'voice message.mp3' })
   assert(attachments.length === 1 && attachments[0].agentId === groupAgentId && attachments[0].kind === 'attachment', 'Attachment search was not scoped to the group')
+  await request(baseUrl, 'sendPrompt', {
+    agentId, prompt: delegatedParentPrompt, clientNonce: 'delegate-task-smoke-fixture', acceptOnly: true,
+  })
+  const delegatedDeadline = Date.now() + 8_000
+  while (!delegatedId && Date.now() < delegatedDeadline) await delay(50)
+  assert(typeof delegatedId === 'string', 'The Bot did not start a delegated task')
+  const running = await request(baseUrl, 'getAsyncTasks', { id: agentId })
+  assert(running.some(task => task.id === delegatedId && task.status === 'running'), 'The running subagent was not visible in the parent tasks')
+  assert(!(await request(baseUrl, 'getSubagents', { id: groupAgentId })).some(task => task.subagentId === delegatedId), 'The subagent leaked into another conversation')
+  releaseDelegated()
+  let finished
+  while (!finished && Date.now() < delegatedDeadline) {
+    const subagents = await request(baseUrl, 'getSubagents', { id: agentId })
+    finished = subagents.find(task => task.subagentId === delegatedId && task.status === 'done')
+    if (!finished) await delay(50)
+  }
+  assert(finished, 'The subagent did not finish its background task')
+  const result = await request(baseUrl, 'getConversationOutline', { parentAgentId: agentId, id: delegatedId })
+  assert(result.some(item => item.kind === 'subagent-result' && item.text === delegatedResult), 'The subagent did not save its final findings')
 
   const released = await request(baseUrl, 'releaseBotBox', { agentId })
   assert(released?.released === true, 'releaseBotBox did not release the binding')
@@ -910,6 +954,7 @@ try {
   resolveAttachment()
   resolveMeetingRead()
   releaseProactive()
+  releaseDelegated()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),

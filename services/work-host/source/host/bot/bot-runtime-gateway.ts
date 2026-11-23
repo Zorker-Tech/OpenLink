@@ -10,6 +10,7 @@ import { BotRuntimeStore } from "./bot-runtime-store.ts";
 import { BotConnectors } from './bot-connectors.ts';
 import { BotConnectorStore } from './bot-connector-store.ts';
 import { AccountVault } from './account-vault.ts';
+import type { BotSubagents } from './bot-subagents.ts';
 import { dirname, join } from 'node:path';
 import { createSubstrateBotBoxProvider, type BotBoxProvider } from "./bot-box-provider.ts";
 import {
@@ -19,6 +20,7 @@ import {
 } from "./substrate-client.ts";
 
 export interface BotRuntimeGateway {
+  readonly subagents?: BotSubagents;
   readonly connectors?: BotConnectors;
   readonly accountVault?: AccountVault;
   ensure(args: unknown): Promise<Record<string, unknown>>;

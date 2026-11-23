@@ -14,6 +14,7 @@ export interface BotTask {
 }
 
 export type BotTaskStep = { name: string; status: 'running' | 'completed' | 'failed' }
+export type BotTaskDetails = { steps: BotTaskStep[]; result?: string }
 export type BotTaskSource = 'async' | 'subagents' | 'routines' | 'proactive'
 export type BotTaskSnapshot = { tasks: BotTask[]; unavailable: BotTaskSource[] }
 
@@ -62,6 +63,7 @@ export function projectBotTasks({ async, subagents, routines, proactive }: Parti
     merged.set(key, {
       id: key, kind: 'subagent', status, subagentId, title: label(task.title) ?? observed?.title,
       startedAtMs: timestamp(task.startedAtMs) ?? observed?.startedAtMs,
+      finishedAtMs: timestamp(task.finishedAtMs),
     })
   }
   for (const routine of records(routines)) {
@@ -118,4 +120,9 @@ export function projectBotTaskSteps(source: unknown): BotTaskStep[] {
     const status = item.status === 'pending' ? 'running' : statusByName.get(String(item.status))
     return name && (status === 'running' || status === 'completed' || status === 'failed') ? [{ name, status }] : []
   }).slice(-24)
+}
+
+export function projectBotTaskDetails(source: unknown): BotTaskDetails {
+  const result = records(source).find(item => item.kind === 'subagent-result')?.text
+  return { steps: projectBotTaskSteps(source), ...(typeof result === 'string' ? { result: result.slice(0, 12_000) } : {}) }
 }
