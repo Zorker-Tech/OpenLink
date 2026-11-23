@@ -1,6 +1,6 @@
 'use client'
 
-import { Bot, Settings2, X, Zap } from 'lucide-react'
+import { Bot, LockKeyhole, Settings2, X, Zap } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -13,6 +13,7 @@ const settingsSections = [
   { href: '/settings', label: '通用', icon: Settings2 },
   { href: '/settings/ai-providers', label: 'AI 服务商', icon: Bot },
   { href: '/settings/skills', label: 'Skills', icon: Zap },
+  { href: '/settings/vault', label: '保险柜', icon: LockKeyhole },
 ] as const
 
 export function SettingsShell({ children, closeHref, intercepted = false, initialTheme, modal = true }: {

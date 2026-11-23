@@ -165,6 +165,7 @@ const COMMAND_NAMES = [
   "releaseBotBox",
   "respondBotExtensionUi",
   "configureBotConnectors",
+  "configureAccountVault",
   "receiveBotConnectorEvent",
   "getInspirationState",
   "setInspirationConfig",

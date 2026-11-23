@@ -781,6 +781,10 @@ export function createHostGatewayApi(
       if (!ports.botRuntime?.connectors) throw new Error('Bot connectors are unavailable');
       return ports.botRuntime.connectors.configure(args);
     },
+    configureAccountVault: (args: unknown) => {
+      if (!ports.botRuntime?.accountVault) throw new Error('Account vault is unavailable');
+      return ports.botRuntime.accountVault.configure(args);
+    },
     receiveBotConnectorEvent: async (args: { agentId?: string; botId?: string }) => {
       const runtime = ports.botRuntime;
       if (!runtime?.connectors || typeof args?.agentId !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(args.agentId)) {

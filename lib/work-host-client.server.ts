@@ -1,4 +1,5 @@
 import 'server-only'
+import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
 
 export class WorkHostError extends Error {
@@ -116,6 +117,10 @@ export function isWorkHostConfigured(): boolean {
 
 export function configureBotConnectors(input: Record<string, unknown>) {
   return request<{ settings?: BotConnectorSettings; checked?: boolean; error?: string }>('configureBotConnectors', input, { timeoutMs: 20_000 })
+}
+
+export function configureAccountVault(userId: string, input: Record<string, unknown>) {
+  return request<{ logins?: VaultLogin[]; error?: string }>('configureAccountVault', { ...input, userId }, { timeoutMs: 10_000 })
 }
 
 export function receiveBotConnectorEvent(input: Record<string, unknown>) {
