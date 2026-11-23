@@ -28,6 +28,7 @@ export interface DispatchUserTurnArgs {
   readonly session: LiveTranscriptSession;
   readonly trimmedPrompt: string;
   readonly richText?: unknown;
+  readonly preparedWorkflowPrompt?: string;
   readonly composedAtMs?: number;
   readonly enterEpochMs?: number;
   readonly clientNonce?: string;
@@ -175,7 +176,7 @@ export async function dispatchUserTurn(
   } = args;
   const agentRunner = transcriptManager.runnerRegistry.getRunner(liveSession);
   const recentUserMessages = userEntryId == null ? undefined : addressedRecoveryMessages(readAddressed);
-  const promptForRun = composeRunPrompt(transcriptManager, liveSession, cleanPrompt, richContent, composedAt);
+  const promptForRun = args.preparedWorkflowPrompt ?? composeRunPrompt(transcriptManager, liveSession, cleanPrompt, richContent, composedAt);
   const epoch = args.queueUserTurn ? undefined : nextEpoch(liveSession);
   const carriesRecovery = userEntryId != null && !forking;
   if (epoch !== undefined && carriesRecovery && recentUserMessages != null) {

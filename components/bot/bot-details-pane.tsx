@@ -4,6 +4,7 @@ import { AgentAvatar } from '@zorker/avatar'
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { BotConversationOutline } from '@/components/bot/bot-conversation-outline'
 import { BotTaskPanel } from '@/components/bot/bot-task-panel'
+import { BotWorkflowPanel } from '@/components/bot/bot-workflow-panel'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import type { BotInspirationState, BotRoutine, BotSummary } from '@/lib/bot-types'
 import type { BotTranscriptEntry } from '@/lib/bot-transcript'
@@ -659,6 +660,9 @@ export function BotDetailsPane({
           <div className="bot-profile-panel space-y-5" id={panelId('library')} hidden={tab !== 'library'} role="tabpanel" aria-labelledby={tabId('library')}>
             {tab === 'library' ? (
               <>
+                {bot.kind === 'bot' ? <Section id="bot-library-workflows" title={t('工作流')}>
+                  <BotWorkflowPanel botId={bot.id} />
+                </Section> : null}
                 <div aria-label="Attachment type" className="bot-library-filters" role="group">
                   {LIBRARY_FILTERS.map(({ value, label }) => (
                     <button

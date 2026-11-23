@@ -3,6 +3,7 @@ import type { BotAttachmentUpload } from '@/lib/bot-attachments'
 import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
 import type { BotHistoryHit } from '../services/work-host/source/host/bot/bot-history-search.ts'
+import type { BotWorkflowAction, BotWorkflowResult } from '../services/work-host/source/shared/bot-workflows.ts'
 
 export class WorkHostError extends Error {
   constructor(
@@ -119,6 +120,10 @@ export function isWorkHostConfigured(): boolean {
 
 export function configureBotConnectors(input: Record<string, unknown>) {
   return request<{ settings?: BotConnectorSettings; checked?: boolean; error?: string }>('configureBotConnectors', input, { timeoutMs: 20_000 })
+}
+
+export function configureBotWorkflows(agentId: string, input: BotWorkflowAction) {
+  return request<BotWorkflowResult>('configureBotWorkflows', { agentId, input })
 }
 
 export function configureAccountVault(userId: string, input: Record<string, unknown>) {

@@ -1,0 +1,64 @@
+import { join } from 'node:path'
+import { AgentWorkflowAccess } from '../agents/agent-workflow-enablement.ts'
+import { GlobalWorkflowLibrary } from './workflow-library.ts'
+import { workflowFromLibraryRecord } from './workflow-store-sources.ts'
+import { deriveWorkflowNameFromUrl, liveWorkflowSpecFromSource, workflowSpecFromMarkdown, type WorkflowRecord, type WorkflowSpec } from '../../shared/workflow-model.ts'
+import { WORKFLOW_INJECTED_BODY_LIMIT, type BotWorkflow, type BotWorkflowAction, type BotWorkflowResult } from '../../shared/bot-workflows.ts'
+
+export class BotWorkflowStore {
+  private readonly library: GlobalWorkflowLibrary
+  private readonly access: AgentWorkflowAccess
+
+  constructor(agentDirectory: string) {
+    const directory = join(agentDirectory, 'bot-workflows')
+    this.library = new GlobalWorkflowLibrary(directory)
+    this.access = new AgentWorkflowAccess(directory)
+  }
+
+  get(id: string): WorkflowRecord | null {
+    const record = this.library.get(id)
+    return record ? workflowFromLibraryRecord(record, this.access) : null
+  }
+
+  private list(): BotWorkflow[] {
+    return this.library.list().map(({ id, name, description, body, sourceRef }) => ({
+      id, name, description, body, sourceRef, enabled: this.access.isWorkflowEnabled(id),
+    }))
+  }
+
+  change(input: Exclude<BotWorkflowAction, { action: 'run' }>): BotWorkflowResult {
+    switch (input.action) {
+      case 'create':
+        return this.create({ ...input, trigger: null })
+      case 'import-text': {
+        const spec = workflowSpecFromMarkdown(input.markdown)
+        if (!spec || spec.body.length > WORKFLOW_INJECTED_BODY_LIMIT) return { status: 'invalid' }
+        return this.create({ ...spec, trigger: null, sourceRef: null })
+      }
+      case 'import-url':
+        return this.create(liveWorkflowSpecFromSource({ name: deriveWorkflowNameFromUrl(input.url), source: input.url }))
+      case 'update': {
+        const record = this.get(input.id)
+        if (!record) return { status: 'not-found' }
+        if (!this.library.update(record.id, { ...input, trigger: null, sourceRef: record.sourceRef })) return { status: 'invalid' }
+        break
+      }
+      case 'enable':
+        if (!this.get(input.id)) return { status: 'not-found' }
+        this.access.setWorkflowEnabled(input.id, input.enabled)
+        break
+      case 'delete':
+        if (!this.library.remove(input.id)) return { status: 'not-found' }
+        this.access.forgetWorkflow(input.id)
+        break
+    }
+    return { status: 'ok', workflows: this.list() }
+  }
+
+  private create(spec: WorkflowSpec): BotWorkflowResult {
+    const record = this.library.create(spec)
+    if (!record) return { status: 'limit' }
+    this.access.setWorkflowEnabled(record.id, true)
+    return { status: 'ok', workflows: this.list() }
+  }
+}

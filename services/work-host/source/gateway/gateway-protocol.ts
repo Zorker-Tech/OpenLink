@@ -168,6 +168,7 @@ const COMMAND_NAMES = [
   "botMeeting",
   "searchBotHistory",
   "configureBotConnectors",
+  "configureBotWorkflows",
   "configureAccountVault",
   "submitBotVaultLogin",
   "readBotAttachment",

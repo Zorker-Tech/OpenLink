@@ -13,6 +13,7 @@ import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
 import { createBotVoiceCalls } from "../host/bot/bot-voice-calls.ts";
 import { createBotMeetings } from "../host/bot/bot-meetings.ts";
+import { parseBotWorkflowAction } from '../shared/bot-workflows.ts';
 import { searchBotHistory } from "../host/bot/bot-history-search.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
@@ -190,6 +191,17 @@ export function createHostGatewayApi(
   return {
     botVoiceCall: voiceCall,
     botMeeting: meeting,
+    configureBotWorkflows: (args: { agentId?: unknown; input?: unknown }) => {
+      const input = parseBotWorkflowAction(args?.input);
+      const agentId = args?.agentId;
+      if (!input || typeof agentId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(agentId)) return { status: 'invalid' };
+      if (call(transcript, 'listAgentsSync')().find((agent: any) => agent.id === agentId)?.isGroup === true) return { status: 'not-found' };
+      if (input.action === 'run') {
+        if (!ports.botRuntime?.readBinding(agentId)) throw new Error('Bot runtime is unavailable');
+        noteActivity('user_action');
+      }
+      return call(transcript, 'configureBotWorkflows')(agentId, input);
+    },
     searchBotHistory: (args: unknown) => searchBotHistory(args, (agentId, beforeSeq) =>
       call(transcript, "getAgentTranscriptTail")(agentId, { beforeSeq, limit: 250 })),
     getTranscript: () => call(transcript, "ensureLoaded")(),

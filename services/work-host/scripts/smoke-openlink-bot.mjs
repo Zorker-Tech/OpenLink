@@ -366,6 +366,11 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message.includes('The user invoked the "Release checklist" workflow')) {
+        assert(body.message.includes('Check the release notes and reply with a release summary.'), 'The saved workflow recipe did not reach the worker')
+        response.write(JSON.stringify({ type: 'send-message', message: { content: 'The workflow checked the release notes.' } }) + '\n')
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message === delegatedParentPrompt) {
         response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'start-delegated-fixture', parameters: {
           kind: 'subagent', action: 'start', title: 'Review the workspace', task: delegatedTask,
@@ -743,6 +748,34 @@ try {
     },
   })
   await request(baseUrl, 'openAgent', { id: agentId })
+  const workflows = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input })
+  const savedWorkflow = await workflows(secondAgentId, {
+    action: 'import-text', markdown: '---\nname: Release checklist\n---\nCheck the release notes and reply with a release summary.',
+  })
+  assert(savedWorkflow.status === 'ok' && savedWorkflow.workflows.length === 1, 'The selected Bot did not import its workflow')
+  const workflowId = savedWorkflow.workflows[0].id
+  assert((await workflows(agentId, { action: 'list' })).workflows.length === 0, 'Another Bot could read the workflow')
+  assert((await workflows(agentId, { action: 'delete', id: workflowId })).status === 'not-found', 'Another Bot could delete the workflow')
+  await workflows(secondAgentId, { action: 'enable', id: workflowId, enabled: false })
+  const runWorkflow = { action: 'run', id: workflowId, nonce: randomUUID() }
+  assert((await workflows(secondAgentId, runWorkflow)).status === 'disabled', 'A disabled workflow could run')
+  await workflows(secondAgentId, { action: 'enable', id: workflowId, enabled: true })
+  assert((await workflows(secondAgentId, runWorkflow)).status === 'accepted', 'The off-screen Bot did not accept the workflow run')
+  await workflows(secondAgentId, { action: 'enable', id: workflowId, enabled: false })
+  assert((await workflows(secondAgentId, runWorkflow)).status === 'accepted', 'The retried run did not reuse its acceptance')
+  const workflowDeadline = Date.now() + 8_000
+  let workflowResult = false
+  while (Date.now() < workflowDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: secondAgentId })
+    workflowResult = entries.some(entry => entry.message?.content === 'The workflow checked the release notes.')
+    if (workflowResult) break
+    await delay(100)
+  }
+  assert(workflowResult, 'The workflow result did not reach the selected Bot transcript')
+  assert(fullTurnPrompts.filter(prompt => prompt.includes('The user invoked the "Release checklist" workflow')).length === 1, 'The retried workflow ran more than once')
+  assert(!(await request(baseUrl, 'getAgentTranscript', { id: agentId })).some(entry => entry.message?.content === 'The workflow checked the release notes.'), 'The workflow result appeared in another Bot transcript')
+  assert((await workflows(secondAgentId, { action: 'delete', id: workflowId })).workflows.length === 0, 'The workflow was not deleted')
+
   const inactiveReceipt = await request(baseUrl, 'sendPrompt', {
     agentId: secondAgentId, prompt: inactiveReplyPrompt, acceptOnly: true,
     requireQuickBotReply: true, clientNonce: 'inactive-reply-fixture',
@@ -943,7 +976,7 @@ try {
   assert(afterRelease?.state === 'absent', 'getBotBoxStatus still reports a released box')
   assert(!errors.includes('[slate][turn] agent run failed'), 'The host failed while settling a Bot turn')
 
-  process.stdout.write('ok   OpenLink Bot control plane: direct, group and proactive message delivery\n')
+  process.stdout.write('ok   OpenLink Bot control plane: direct, group, proactive and workflow message delivery\n')
 } catch (error) {
   process.stderr.write(`FAIL OpenLink Bot control plane: ${error instanceof Error ? error.message : String(error)}\n`)
   if (output.trim()) process.stderr.write(`${output.trim()}\n`)

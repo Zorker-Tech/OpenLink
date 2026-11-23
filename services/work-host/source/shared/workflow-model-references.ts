@@ -20,7 +20,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function collectWorkflowReferences(richText: string | null | undefined): Array<{ id: string; teachQueueScope: string | null }> {
+type WorkflowReference = { id: string; teachQueueScope: string | null; scope?: 'bot' }
+
+export function collectWorkflowReferences(richText: string | null | undefined): WorkflowReference[] {
   if (!richText) return [];
   let document: unknown;
   try {
@@ -29,15 +31,19 @@ export function collectWorkflowReferences(richText: string | null | undefined): 
     return [];
   }
 
-  const references: Array<{ id: string; teachQueueScope: string | null }> = [];
+  const references: WorkflowReference[] = [];
   const recordedIds = new Set<string>();
   const inspect = (node: unknown): void => {
     if (!isRecord(node)) return;
     const attributes = isRecord(node.attrs) ? node.attrs : undefined;
     const id = attributes?.id;
-    if (node.type === WORKFLOW_REFERENCE_NODE_TYPE && typeof id === "string" && id.length > 0 && !recordedIds.has(id)) {
-      recordedIds.add(id);
-      references.push({ id, teachQueueScope: typeof attributes?.teachQueueScope === "string" ? attributes.teachQueueScope : null });
+    if (node.type === WORKFLOW_REFERENCE_NODE_TYPE && typeof id === "string" && id.length > 0) {
+      const isBot = attributes?.scope === 'bot';
+      const key = isBot ? `bot:${id}` : id;
+      if (!recordedIds.has(key)) {
+        recordedIds.add(key);
+        references.push({ id, teachQueueScope: typeof attributes?.teachQueueScope === "string" ? attributes.teachQueueScope : null, ...(isBot ? { scope: 'bot' } : {}) });
+      }
     }
     if (Array.isArray(node.content)) node.content.forEach(inspect);
   };

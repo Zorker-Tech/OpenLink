@@ -56,6 +56,7 @@ export interface SendPromptOptions {
   readonly clientNonce?: string;
   readonly traceparent?: string;
   readonly richText?: string;
+  readonly preparedWorkflowPrompt?: string;
   readonly replyToId?: string;
   readonly isFork?: boolean;
   readonly attachmentPaths?: readonly string[];
@@ -434,6 +435,7 @@ export class SendPipeline {
         session,
         trimmedPrompt: cleanPrompt,
         ...(settings.richText == null ? {} : { richText: settings.richText }),
+        ...(settings.preparedWorkflowPrompt == null ? {} : { preparedWorkflowPrompt: settings.preparedWorkflowPrompt }),
         ...(settings.composedAtMs == null
           ? {}
           : { composedAtMs: settings.composedAtMs }),

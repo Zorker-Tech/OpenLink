@@ -2,6 +2,7 @@
 
  * A prompt is expanded against the workflows it names, the agents it mentions are given context, and the drafts a user
  * asked for are produced — with what the platform will not expand left exactly as it was written. */
+import { createHash } from 'node:crypto';
 import { homedir } from "node:os";
 import { buildMentionedAgentsContext, type AgentAddress } from "../agents/agent-messaging.ts";
 import { parseGroupMentions } from "../groups/group-chat.ts";
@@ -18,7 +19,10 @@ import {
 import { WORKFLOW_REFERENCE_NODE_TYPE } from "../../shared/workflows.ts";
 import { AUTOMATION_WAKE_CUE } from "../../shared/automations.ts";
 import { formatTimestamp } from "../../shared/automation-schedule.ts";
+import { HOST_ACCOUNT_SLOT } from '../../shared/send-acceptance.ts';
 import type { TranscriptManagerLike } from "./transcript-hub.ts";
+import { BotWorkflowStore } from '../workflows/bot-workflow-store.ts';
+import type { BotWorkflowAction, BotWorkflowResult } from '../../shared/bot-workflows.ts';
 
 
 /** What triggered a workflow prompt: a message naming the workflow, or the workflow's own schedule. */
@@ -80,7 +84,7 @@ function composeWorkflowRunPrompt(workflow: WorkflowRecord, trigger: WorkflowTri
 }
 
 /** The rich text that names one workflow: a single paragraph holding its reference. */
-function workflowReferenceDocument(workflow: WorkflowRecord): unknown {
+function workflowReferenceDocument(workflow: WorkflowRecord, scope?: 'bot'): unknown {
   return {
     type: "doc",
     content: [
@@ -89,7 +93,7 @@ function workflowReferenceDocument(workflow: WorkflowRecord): unknown {
         content: [
           {
             type: WORKFLOW_REFERENCE_NODE_TYPE,
-            attrs: { id: workflow.id, label: workflow.name },
+            attrs: { id: workflow.id, label: workflow.name, ...(scope ? { scope } : {}) },
           },
         ],
       },
@@ -277,7 +281,35 @@ export class WorkflowCommands {
       await this.tm.automationRuntime.fireAutomation({ agentId, automation, trigger: "manual" });
       return;
     }
-    await this.tm.sendPrompt(`@${workflow.name}`, { richText: JSON.stringify(workflowReferenceDocument(workflow)) });
+    await this.tm.sendPrompt(`@${workflow.name}`, { agentId, richText: JSON.stringify(workflowReferenceDocument(workflow)) });
+  }
+
+  async configureBotWorkflows(agentId: string, input: BotWorkflowAction): Promise<BotWorkflowResult> {
+    if (!this.tm.sessionStore.agentExists(agentId)) return { status: 'not-found' };
+    const store = new BotWorkflowStore(this.tm.sessionStore.getAgentDir(agentId));
+    if (input.action !== 'run') return store.change(input);
+    const clientNonce = `workflow-${createHash('sha256').update(JSON.stringify([agentId, input.id, input.nonce])).digest('hex')}`;
+    const receiptKey = { accountSlot: HOST_ACCOUNT_SLOT, clientNonce };
+    const original = this.tm.acceptanceLedger.lookup(receiptKey);
+    if (original.outcome === 'found' && original.record.status === 'accepted' && original.record.agentId === agentId) return { status: 'accepted' };
+    const workflow = store.get(input.id);
+    if (!workflow) return { status: 'not-found' };
+    if (!workflow.isEnabledForAgent) return { status: 'disabled' };
+    const prompt = `@${workflow.name}`;
+    await this.tm.sendPrompt(prompt, {
+      agentId,
+      richText: JSON.stringify(workflowReferenceDocument(workflow, 'bot')),
+      preparedWorkflowPrompt: joinPromptSections([composeWorkflowRunPrompt(workflow, 'reference')], prompt),
+      clientNonce,
+      directAddressedAcceptance: true,
+      queueUserTurn: true,
+      awaitTurn: false,
+    });
+    const receipt = this.tm.acceptanceLedger.lookup(receiptKey);
+    if (receipt.outcome !== 'found' || receipt.record.status !== 'accepted' || receipt.record.agentId !== agentId) {
+      throw new Error('The workflow run could not be confirmed');
+    }
+    return { status: 'accepted' };
   }
 
   async getWorkflowForAgent(agentId: string, workflowId: string): Promise<WorkflowRecord | null> {
@@ -299,11 +331,13 @@ export class WorkflowCommands {
 
   /** One referenced workflow's block, or nothing when the agent does not get that workflow expanded. */
   private workflowReferenceBlock(session: any, reference: WorkflowReference): string | undefined {
-    const workflow: WorkflowRecord | null = session.workflows.get(reference.id);
+    const workflow: WorkflowRecord | null = reference.scope === 'bot'
+      ? new BotWorkflowStore(this.tm.sessionStore.getAgentDir(session.id)).get(reference.id)
+      : session.workflows.get(reference.id);
     if (workflow == null || (!workflow.isEnabledForAgent && workflow.source !== "automation")) return undefined;
     const block = composeWorkflowRunPrompt(workflow, "reference", this.tm.sessionStore.getUserTimeZone());
     const queueScope =
-      workflow.id === "learn-from-demonstration" &&
+      reference.scope !== 'bot' && workflow.id === "learn-from-demonstration" &&
       reference.teachQueueScope != null &&
       /^[a-f0-9]{64}$/.test(reference.teachQueueScope)
         ? reference.teachQueueScope
