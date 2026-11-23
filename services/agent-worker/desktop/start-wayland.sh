@@ -272,6 +272,11 @@ if ! wait_for_file "$desktop_tool_socket"; then
   exit 1
 fi
 
+if [[ -f /opt/openlink/desktop/vault-chrome.mjs ]]; then
+  start_background vault-chrome env "${desktop_env[@]}" AT_SPI_BUS_ADDRESS="$desktop_atspi_address" \
+    WAYLAND_DISPLAY=wayland-0 /usr/local/bin/node /opt/openlink/desktop/vault-chrome.mjs serve
+fi
+
 # Configure the RDP server for the headless session.
 runuser -u openlink -- env "${desktop_env[@]}" grdctl rdp set-port 3389 >/dev/null
 runuser -u openlink -- env "${desktop_env[@]}" grdctl rdp set-auth-methods credentials >/dev/null

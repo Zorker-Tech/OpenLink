@@ -222,6 +222,11 @@ else
       tail -n 80 /tmp/openlink-desktop-desktop-tool.log >&2 || true
       exit 1
     fi
+    if [[ -f /opt/openlink/desktop/vault-chrome.mjs ]]; then
+      start_background vault-chrome env HOME=/home/openlink DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$desktop_bus" AT_SPI_BUS_ADDRESS="$desktop_atspi_address" \
+        /usr/local/bin/node /opt/openlink/desktop/vault-chrome.mjs serve
+    fi
   fi
 
   # Product desktop defaults: Chrome as the browser and the Astreusn

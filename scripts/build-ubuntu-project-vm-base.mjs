@@ -379,6 +379,7 @@ try {
   const desktopCopies = isT2
     ? [['start-wayland.sh', 'start.sh']]
     : [['start.sh', 'start.sh'], ['run-ubuntu-vm.sh', 'run-ubuntu-vm.sh'], ['qmp-control.py', 'qmp-control.py']]
+  desktopCopies.push(['vault-chrome.mjs', 'vault-chrome.mjs'])
   for (const [source, destination] of desktopCopies) {
     await run(docker, ['cp', resolve(root, 'services/agent-worker/desktop', source), `${rootfsContainer}:/opt/openlink/desktop/${destination}`], { timeout: 60_000 })
   }
@@ -431,6 +432,7 @@ try {
     '/usr/share/gnome-background-properties/astreusn.xml',
     '/usr/local/bin/openlink-agent-desktop',
     '/opt/openlink/desktop/desktop-tool-bridge.mjs',
+    '/opt/openlink/desktop/vault-chrome.mjs',
     ...(isT2 ? [
       '/opt/openlink/desktop/gnome-extensions/openlink-headless@openlink/metadata.json',
       '/opt/openlink/desktop/gnome-extensions/openlink-headless@openlink/extension.js',
