@@ -25,6 +25,7 @@ export interface PiWorkerPromptInput {
   })[];
   readonly deliveryGuidance?: string;
   readonly connectorTools?: boolean;
+  readonly speechTool?: boolean;
   readonly management?: boolean;
   readonly groupFiles?: boolean;
   readonly groupQuestions?: boolean;
@@ -87,6 +88,7 @@ export class PiWorkerClient {
           message: input.message,
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
           ...(input.connectorTools ? { connectorTools: true } : {}),
+          ...(input.speechTool ? { speechTool: true } : {}),
           ...(input.management ? { management: true } : {}),
           ...(input.groupFiles ? { groupFiles: true } : {}),
           ...(input.groupQuestions ? { groupQuestions: true } : {}),

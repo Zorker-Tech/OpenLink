@@ -13,8 +13,9 @@
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { PiWorkerClient, readJsonLines, type PiWorkerPromptInput } from "./pi-worker-client.ts";
-import { prepareBotWorkerAttachments, storeBotAttachment, type BotGroupAttachmentAccess } from './bot-attachments.ts';
+import { prepareBotWorkerAttachments, storeBotAttachment, storeBotSpeechAttachment, type BotGroupAttachmentAccess } from './bot-attachments.ts';
 import type { createBotAudioTranscriber } from './bot-audio-transcription.ts';
+import type { createBotSpeechSynthesizer } from './bot-speech.ts';
 import { readObjectReply, type FirstBotReplyContext } from './first-bot-reply.ts';
 import { isBotControlLabel, isSilentBotReply } from '../../shared/bot-delivery-text.ts';
 import type { RunnerUpdate } from "../runner/runner-turn-attempt.ts";
@@ -57,6 +58,7 @@ export interface PiBotRunStepOptions {
   readonly groupSystemPrompt?: string;
   readonly groupAttachments?: BotGroupAttachmentAccess;
   readonly transcribeAudio?: ReturnType<typeof createBotAudioTranscriber>;
+  readonly synthesizeSpeech?: NonNullable<ReturnType<typeof createBotSpeechSynthesizer>>;
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
@@ -222,6 +224,28 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       return { done: true };
     }
     const groupFiles = groupAttachments?.available() === true;
+    const canSendAttachment = () => !context.signal.aborted && !aborted && !failure && (!groupMember || groupAttachments?.canSend() === true);
+    const speechTool = options.synthesizeSpeech && (direct || groupFiles) ? options.synthesizeSpeech : undefined;
+    const speechReceipts = new Map<string, Record<string, unknown>>();
+    const attachmentOwner = groupAttachments?.roomId ?? binding.agentId;
+    const deliverAttachment = (file: { path: string; name: string }) => {
+      if (!canSendAttachment()) throw new Error('File delivery was cancelled');
+      emit({ type: 'send-message', message: { type: 'attachment', url: file.path, file_name: file.name }, timestampMs: now(),
+        ...(typeof context.runOptions.ackToken === 'string' ? { ackToken: context.runOptions.ackToken } : {}) });
+      deliveredAttachment = true;
+    };
+    const deliverSpeech = async (input: unknown): Promise<Record<string, unknown>> => {
+      if (!speechTool || !canSendAttachment()) return { status: 'unavailable' };
+      const speech = await speechTool(input, context.signal);
+      if (speech.status !== 'generated') return { status: speech.status };
+      if (!canSendAttachment()) return { status: 'unavailable' };
+      try {
+        deliverAttachment(await storeBotSpeechAttachment(attachmentOwner, speech.audio));
+        return { status: 'sent' };
+      } catch {
+        return { status: 'failed' };
+      }
+    };
     const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
       + (groupFiles ? ' Use SendFile for files the user asks to share. Use AskUser directly for a question that needs the user’s answer. Keep answers private unless the user asks you to share them.' : '');
     const promptInput: PiWorkerPromptInput = {
@@ -234,6 +258,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       } : {}),
       ...(groupFiles ? { groupFiles: true, groupQuestions: true } : {}),
       ...(options.manageBot ? { management: true } : {}),
+      ...(speechTool ? { speechTool: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 2_047 - groupDelivery.length) ?? ''}\n${groupDelivery}` }
         : proactive || context.runOptions.hidden === true ? {} : { deliveryGuidance: deliveryGuidance(first) }),
@@ -245,22 +270,21 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       for await (const event of readJsonLines(response.body)) {
         resetIdle();
         const type = typeof event.type === "string" ? event.type : "";
-        if (type === 'openlink_bot_management' && typeof event.id === 'string' && (options.manageBot || groupAttachments)) {
+        if (type === 'openlink_bot_management' && typeof event.id === 'string' && (options.manageBot || groupAttachments || speechTool)) {
           const parameters = recordOf(event.parameters);
           let result: Record<string, unknown> = { error: 'BOT_MANAGEMENT_CANCELLED' };
           if (parameters && !context.signal.aborted) {
             if (parameters.kind === 'attachment') {
               try {
-                if (groupMember && !groupAttachments?.canSend()) throw new Error('Group file delivery is unavailable');
-                const file = await storeBotAttachment(groupAttachments?.roomId ?? binding.agentId, parameters);
-                if (context.signal.aborted || (groupMember && !groupAttachments?.canSend())) throw new Error('File delivery was cancelled');
-                emit({ type: 'send-message', message: { type: 'attachment', url: file.path, file_name: file.name }, timestampMs: now(),
-                  ...(typeof context.runOptions.ackToken === 'string' ? { ackToken: context.runOptions.ackToken } : {}) });
-                deliveredAttachment = true;
+                if (!canSendAttachment()) throw new Error('File delivery is unavailable');
+                deliverAttachment(await storeBotAttachment(attachmentOwner, parameters));
                 result = { attached: true };
               } catch {
                 result = { error: 'BOT_ATTACHMENT_WRITE_FAILED' };
               }
+            } else if (parameters.kind === 'speech') {
+              result = speechReceipts.get(event.id) ?? await deliverSpeech(parameters.message);
+              speechReceipts.set(event.id, result);
             } else if (parameters.kind === 'vault-fill' && !direct) {
               result = { outcome: 'unavailable' };
             } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));

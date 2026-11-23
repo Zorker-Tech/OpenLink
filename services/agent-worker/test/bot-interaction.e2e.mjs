@@ -14,6 +14,8 @@ const fields = [
 ]
 const vault = process.argv.includes('--vault')
 const vaultFill = process.argv.includes('--vault-fill')
+const groupSpeech = process.argv.includes('--group-speech')
+const speech = groupSpeech || process.argv.includes('--speech')
 const groupAttachment = process.argv.includes('--group-attachment')
 const groupForm = process.argv.includes('--group-form')
 const attachment = groupAttachment || process.argv.includes('--attachment')
@@ -38,6 +40,7 @@ const model = createServer((request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
+    assert.equal(body.tools.some(tool => tool.function?.name === 'SendVoiceMessage'), speech)
     if (attachment) {
       assert(body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(voiceText)))
     }
@@ -52,12 +55,14 @@ const model = createServer((request, response) => {
     if (vaultFill) assert(body.tools.some(tool => tool.function?.name === 'FillVaultLogin'))
     resumed = body.messages.some(message => message.role === 'tool' && (attachment
       ? String(message.content).includes('File attached.')
-      : vaultFill ? String(message.content).includes('"outcome":"filled"')
+      : speech ? String(message.content).includes('"status":"sent"')
+        : vaultFill ? String(message.content).includes('"outcome":"filled"')
         : vault ? String(message.content).includes('"status":"saved"')
         : String(message.content).includes('Launch plan') && String(message.content).includes('Review')))
     const call = {
       index: 0, id: 'call_form_fixture', type: 'function',
       function: attachment ? { name: 'SendFile', arguments: JSON.stringify({ path: 'output.txt' }) }
+        : speech ? { name: 'SendVoiceMessage', arguments: JSON.stringify({ message: voiceText }) }
         : vaultFill
         ? { name: 'FillVaultLogin', arguments: JSON.stringify({ url: 'https://example.com/signin' }) }
         : vault
@@ -121,7 +126,7 @@ try {
     signal: AbortSignal.timeout(12_000),
   })
   const interactionPath = groupForm ? '/v1/group/extension-ui-response' : '/v1/extension-ui-response'
-  const response = await post(groupAttachment || groupForm ? '/v1/group/events' : '/v1/events', attachment ? {
+  const response = await post(groupAttachment || groupForm || groupSpeech ? '/v1/group/events' : '/v1/events', attachment ? {
     message: 'Read the note and send me output.txt.',
     ...(groupAttachment ? { groupFiles: true } : {}),
     attachments: [
@@ -129,7 +134,7 @@ try {
         sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') },
       { type: 'text', mediaType: 'text/plain', filename: 'Voice message transcription', text: voiceText },
     ],
-  } : { message: vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}) })
+  } : { message: speech ? 'Please send a voice reply.' : vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}), ...(speech ? { speechTool: true } : {}), ...(groupSpeech ? { groupFiles: true } : {}) })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -177,11 +182,17 @@ try {
         assert(accepted.ok)
         answered = true
       }
+      if (speech && event.type === 'openlink_bot_management' && event.parameters?.kind === 'speech') {
+        assert.deepEqual(event.parameters, { kind: 'speech', message: voiceText })
+        asked = true
+        const path = groupSpeech ? '/v1/group/management/resolve' : '/v1/management/resolve'
+        answered = (await post(path, { id: event.id, result: { status: 'sent' } })).ok
+      }
     }
   }
   assert(asked && answered && resumed, 'Expected the model turn to resume after tool delivery')
   if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
-  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
+  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : speech ? `Pi ${groupSpeech ? 'group' : 'direct'} spoken reply and receipt passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])

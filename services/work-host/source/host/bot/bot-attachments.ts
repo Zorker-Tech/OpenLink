@@ -10,8 +10,8 @@ import { resolveSlateAgentDir } from '../storage/agent-paths.ts'
 import type { SlateGroupConfig } from '../groups/group-store.ts'
 import { record } from './bot-connector-store.ts'
 
-const MAX_BYTES = 2 * 1024 * 1024
-const MAX_ENCODED = Math.ceil(MAX_BYTES / 3) * 4
+export const BOT_ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024
+const MAX_ENCODED = Math.ceil(BOT_ATTACHMENT_MAX_BYTES / 3) * 4
 const images = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' } as Record<string, string>
 
 function audioMime(extension: string, data: Buffer): string | undefined {
@@ -51,11 +51,11 @@ function decodeBotAttachment(value: unknown) {
   const encoded = upload.contentBase64
   if (!name || typeof encoded !== 'string' || !encoded.length || encoded.length > MAX_ENCODED || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error('Invalid Bot attachment')
   const data = Buffer.from(encoded, 'base64')
-  if (data.byteLength > MAX_BYTES || data.toString('base64') !== encoded) throw new Error('Invalid Bot attachment')
+  if (data.byteLength > BOT_ATTACHMENT_MAX_BYTES || data.toString('base64') !== encoded) throw new Error('Invalid Bot attachment')
   return { name, data }
 }
 
-async function storeDecodedBotAttachment(agentId: string, { name, data }: ReturnType<typeof decodeBotAttachment>) {
+async function storeDecodedBotAttachment(agentId: string, { name, data }: { name: string; data: Buffer }) {
   const extension = extname(name)
   const stored = await ingestAttachmentBytes(resolveSlateAgentDir(agentId), /^[.][a-z0-9]{1,16}$/i.test(extension) ? `attachment${extension}` : 'attachment.bin', data)
   return { path: stored.absolutePath, name }
@@ -63,6 +63,11 @@ async function storeDecodedBotAttachment(agentId: string, { name, data }: Return
 
 export function storeBotAttachment(agentId: string, value: unknown) {
   return storeDecodedBotAttachment(agentId, decodeBotAttachment(value))
+}
+
+export function storeBotSpeechAttachment(agentId: string, data: Buffer) {
+  if (data.byteLength > BOT_ATTACHMENT_MAX_BYTES || audioMime('.mp3', data) !== 'audio/mpeg') throw new Error('Invalid Bot speech audio')
+  return storeDecodedBotAttachment(agentId, { name: 'AI voice message.mp3', data })
 }
 
 export async function stageBotAttachmentUploads(agentId: string, value: unknown) {
@@ -81,7 +86,7 @@ async function readBotAttachment(agentId: string, path: string): Promise<Buffer 
     const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       const info = await file.stat()
-      if (!info.isFile() || !info.size || info.size > MAX_BYTES) return null
+      if (!info.isFile() || !info.size || info.size > BOT_ATTACHMENT_MAX_BYTES) return null
       const data = Buffer.alloc(info.size)
       const { bytesRead } = await file.read(data, 0, data.length, 0)
       return bytesRead === info.size ? data : null

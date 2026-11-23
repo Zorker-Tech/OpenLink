@@ -49,6 +49,13 @@ const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const recognizedSpeech = 'Please check the launch schedule.'
 const speechToken = 'test-speech-token'
+const spokenReplyPrompt = 'Send the schedule as a voice message.'
+const spokenGroupPrompt = 'Send the group schedule as a voice message.'
+const spokenReply = 'The review starts at ten.'
+const synthesizedAudio = Buffer.from('49443304000000000000fffb9064', 'hex')
+let speechRequests = 0
+let groupSpeechStarted = false
+let speechReceipts = 0
 const groupInput = [
   { filename: 'group-note.txt', contentBase64: Buffer.from('Group project notes.').toString('base64') },
   { filename: 'group-voice.wav', contentBase64: voiceBytes },
@@ -138,12 +145,23 @@ const substrateUrl = `http://127.0.0.1:${substratePort}`
 const substrate = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', substrateUrl)
+    if (request.method === 'POST' && url.pathname === '/speech/audio/speech') {
+      assert(request.headers.authorization === 'Bearer ' + speechToken, 'Speech synthesis authorization is missing')
+      const body = await readJson(request)
+      assert(body.model === 'speech-fixture' && body.voice === 'fixture-voice' && body.input === spokenReply && body.response_format === 'mp3', 'Speech synthesis received the wrong payload')
+      speechRequests += 1
+      return response.writeHead(200, { 'content-type': 'audio/mpeg' }).end(synthesizedAudio)
+    }
     if (request.method === 'POST' && url.pathname === '/speech/audio/transcriptions') {
       assert(request.headers.authorization === 'Bearer ' + speechToken, 'The transcription service did not receive its own authorization')
       const bytes = []
       for await (const chunk of request) bytes.push(chunk)
       const form = await new Response(Buffer.concat(bytes), { headers: { 'content-type': request.headers['content-type'] } }).formData()
       const file = form.get('file')
+      if (file.type === 'audio/mpeg') {
+        assert(Buffer.from(await file.arrayBuffer()).equals(synthesizedAudio), 'Generated speech changed while crossing group turns')
+        return json(response, 200, { text: spokenReply })
+      }
       assert(form.get('model') === 'speech-fixture' && file.name === 'recording.wav' && file.type === 'audio/wav', 'The transcription request did not identify the expected model and recording')
       assert(Buffer.from(await file.arrayBuffer()).toString('base64') === voiceBytes, 'The transcription request changed the recording bytes')
       return json(response, 200, { text: recognizedSpeech })
@@ -157,6 +175,10 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/group/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'group-speech-fixture') {
+        assert(JSON.stringify(body.result) === '{"status":"sent"}', 'Group speech returned more than a receipt')
+        return response.writeHead(204).end()
+      }
       assert(body.id === 'group-send-file-fixture' && body.result?.attached === true, 'Group member file delivery did not resolve')
       resolveGroupAttachment()
       return response.writeHead(204).end()
@@ -169,6 +191,11 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'speech-fixture') {
+        assert(JSON.stringify(body.result) === '{"status":"sent"}', 'Direct speech returned more than a receipt')
+        speechReceipts += 1
+        return response.writeHead(204).end()
+      }
       if (body.id === 'vault-fill-fixture') {
         assert(didFillVault && JSON.stringify(body.result) === '{"outcome":"filled"}', 'The model did not receive a status-only Chrome result')
         resolveVaultFill()
@@ -254,6 +281,11 @@ const substrate = createServer((request, response) => {
       const body = await readJson(request)
       assert(body.deliveryGuidance?.includes('participant in a group chat'), 'The isolated worker did not receive the group system prompt')
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (!groupSpeechStarted && body.message.includes(spokenGroupPrompt)) {
+        groupSpeechStarted = true
+        assert(body.speechTool === true, 'Group Pi request did not advertise speech synthesis')
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'group-speech-fixture', parameters: { kind: 'speech', message: spokenReply } }) + '\n')
+      }
       if (body.message.includes(groupFormPrompt) && !groupFormIssued) {
         groupFormIssued = true
         assert(body.groupQuestions === true, 'The group member was not allowed to ask')
@@ -296,6 +328,13 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === spokenReplyPrompt) {
+        assert(body.speechTool === true && !JSON.stringify(body).includes(speechToken), 'Direct Pi request did not advertise speech synthesis safely')
+        const event = JSON.stringify({ type: 'openlink_bot_management', id: 'speech-fixture', parameters: { kind: 'speech', message: spokenReply } }) + '\n'
+        response.write(event)
+        response.write(event)
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.attachments?.length) {
         const note = body.attachments.find(file => file.filename === 'note.txt')
         assert(note?.contentBase64 === attachedBytes, 'The uploaded file did not reach the Worker')
@@ -384,6 +423,10 @@ const child = spawn(process.execPath, [hostEntry], {
     OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL: substrateUrl + '/speech',
     OPENLINK_WORK_HOST_TRANSCRIPTION_MODEL: 'speech-fixture',
     OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY: speechToken,
+    OPENLINK_WORK_HOST_SPEECH_BASE_URL: substrateUrl + '/speech',
+    OPENLINK_WORK_HOST_SPEECH_MODEL: 'speech-fixture',
+    OPENLINK_WORK_HOST_SPEECH_VOICE: 'fixture-voice',
+    OPENLINK_WORK_HOST_SPEECH_API_KEY: speechToken,
     OPENLINK_SUBSTRATE_API_TOKEN: substrateToken,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -739,6 +782,26 @@ try {
   assert(groupEntries.filter(entry => entry.event?.extensionUiId === groupFormId).length === 1, 'The group form did not receive exactly one resolution')
   assert(!JSON.stringify(groupEntries).includes(groupFormAnswer), 'The group form answer leaked into the transcript')
   await rejects(request(baseUrl, 'respondBotExtensionUi', { ...answer, agentId: groupAgentId }), /410/)
+
+  async function checkSpokenReply(agentId, prompt, nonce) {
+    const accepted = await request(baseUrl, 'sendPrompt', { agentId, prompt, clientNonce: nonce, acceptOnly: true })
+    assert(accepted?.accepted === true, 'The spoken reply request was not accepted')
+    let replies = []
+    const deadline = Date.now() + 8_000
+    while (Date.now() < deadline) {
+      const entries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+      replies = entries.filter(entry => entry.message?.file_name === 'AI voice message.mp3')
+      if (replies.length && speechReceipts === 2) break
+      await delay(50)
+    }
+    assert(replies.length === 1, 'The conversation should contain exactly one new playable reply')
+    const audio = await request(baseUrl, 'readBotAttachment', { agentId, entryId: replies[0].id })
+    assert(audio?.mediaType === 'audio/mpeg' && audio.contentBase64 === synthesizedAudio.toString('base64'), 'The delivered reply did not retain its audio data')
+  }
+
+  await checkSpokenReply(agentId, spokenReplyPrompt, 'direct-spoken-reply')
+  await checkSpokenReply(groupAgentId, spokenGroupPrompt, 'group-spoken-reply')
+  assert(speechRequests === 2 && speechReceipts === 2, 'Replaying a tool call id synthesized speech twice')
 
   const status = await request(baseUrl, 'getBotBoxStatus', { agentId })
   assert(status?.state === 'running', 'getBotBoxStatus did not report a running box')

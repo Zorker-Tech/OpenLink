@@ -1,4 +1,5 @@
 import type { PiWorkerPromptInput } from './pi-worker-client.ts'
+import { resolveBotAudioEndpoint } from './bot-audio-endpoint.ts'
 
 type WorkerAttachment = NonNullable<PiWorkerPromptInput['attachments']>[number]
 type AudioAttachment = Extract<WorkerAttachment, { type: 'file' }>
@@ -16,19 +17,6 @@ const extensions: Readonly<Record<string, string>> = {
 
 const maxResponseBytes = 192 * 1024
 const maxTranscriptLength = 10_000
-
-function transcriptionEndpoint(baseUrl: string | undefined): URL | null {
-  if (!baseUrl?.trim()) return null
-  try {
-    const url = new URL(baseUrl)
-    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    if (url.username || url.password || url.search || url.hash || (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))) return null
-    url.pathname = url.pathname.replace(/\/+$/, '') + '/audio/transcriptions'
-    return url
-  } catch {
-    return null
-  }
-}
 
 async function responseText(response: Response): Promise<string> {
   if (!response.body) throw new Error('Transcription response was empty')
@@ -57,7 +45,7 @@ async function responseText(response: Response): Promise<string> {
 }
 
 export function createBotAudioTranscriber(environment: NodeJS.ProcessEnv = process.env) {
-  const endpoint = transcriptionEndpoint(environment.OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL)
+  const endpoint = resolveBotAudioEndpoint(environment.OPENLINK_WORK_HOST_TRANSCRIPTION_BASE_URL, 'transcriptions')
   const model = environment.OPENLINK_WORK_HOST_TRANSCRIPTION_MODEL?.trim()
   const token = environment.OPENLINK_WORK_HOST_TRANSCRIPTION_API_KEY?.trim()
 

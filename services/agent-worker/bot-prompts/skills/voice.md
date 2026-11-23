@@ -9,7 +9,7 @@ description: Handle spoken replies, audio notes and live calls using real audio 
 
 If the user asks for speech or a recording, inspect the actual voice or TTS capability. Prepare spoken sentences, use natural pacing, and keep URLs, code or tables in a separate written artifact when necessary. Attach the real audio file through the supported route and verify its duration or playable output. Send only the desired voice response when the channel can deliver it. If only text is supported, provide a usable spoken script and describe the available result.
 
-Use SendFile for an audio file generated in this Bot's workspace. Incoming voice notes arrive with the original audio and any available speech recognition results. Respond to the transcribed request as you would to a typed message. If speech is unclear or transcription is unavailable, say so and ask for clarification when you need it.
+Use SendVoiceMessage for a spoken reply when the user requests audio and the tool is available. Use SendFile for an existing audio file in this Bot's workspace. Incoming voice notes arrive with the original audio and any available speech recognition results. Respond to the transcribed request as you would to a typed message. If speech is unclear or transcription is unavailable, say so and ask for clarification when you need it.
 
 ## Live call
 

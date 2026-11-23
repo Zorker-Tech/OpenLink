@@ -109,6 +109,15 @@ that uses bearer authentication. Work Host sends recognized audio attachments to
 configured service and includes the result in the addressed Bot turn. The original
 recording stays playable in the conversation. Restart Work Host after changing the settings.
 
+### Bot spoken replies
+
+Set `OPENLINK_WORK_HOST_SPEECH_BASE_URL` to the API base URL of a service that supports
+`POST /audio/speech` and MP3 output. Set `OPENLINK_WORK_HOST_SPEECH_MODEL` and
+`OPENLINK_WORK_HOST_SPEECH_VOICE` to values supported by that service, and set
+`OPENLINK_WORK_HOST_SPEECH_API_KEY` if the service uses bearer authentication.
+Restart Work Host to enable spoken replies on request in direct chats and local
+Bot groups. Generated voice messages are labeled and playable in the timeline.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted
