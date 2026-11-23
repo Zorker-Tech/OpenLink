@@ -4,6 +4,7 @@ import { GlobalWorkflowLibrary } from './workflow-library.ts'
 import { workflowFromLibraryRecord } from './workflow-store-sources.ts'
 import { deriveWorkflowNameFromUrl, liveWorkflowSpecFromSource, workflowSpecFromMarkdown, type WorkflowRecord, type WorkflowSpec } from '../../shared/workflow-model.ts'
 import { WORKFLOW_INJECTED_BODY_LIMIT, type BotRuntimeSkill, type BotWorkflow, type BotWorkflowAction, type BotWorkflowResult } from '../../shared/bot-workflows.ts'
+import { workspaceSkillSource } from '../../shared/workspace-skills.ts'
 
 export class BotWorkflowStore {
   private readonly library: GlobalWorkflowLibrary
@@ -20,7 +21,7 @@ export class BotWorkflowStore {
     return record ? workflowFromLibraryRecord(record, this.access) : null
   }
 
-  private list(): BotWorkflow[] {
+  list(): BotWorkflow[] {
     return this.library.list().map(({ id, name, description, body, sourceRef }) => ({
       id, name, description, body, sourceRef, enabled: this.access.isWorkflowEnabled(id),
     }))
@@ -29,6 +30,14 @@ export class BotWorkflowStore {
   enabledSkills(): BotRuntimeSkill[] {
     return this.library.list().filter(skill => this.access.isWorkflowEnabled(skill.id))
       .map(({ id, name, description }) => ({ id, name, description }))
+  }
+
+  installWorkspaceSkill(id: string, version: string, skill: Pick<WorkflowSpec, 'name' | 'description' | 'body'>): BotWorkflowResult {
+    const spec = { ...skill, trigger: null, sourceRef: `workspace-skill:${id}:${version}` }
+    const installed = this.library.list().find(record => workspaceSkillSource(record.sourceRef)?.id === id)
+    if (!installed) return this.create(spec)
+    if (installed.sourceRef !== spec.sourceRef && !this.library.update(installed.id, spec)) return { status: 'invalid' }
+    return { status: 'ok', workflows: this.list() }
   }
 
   change(input: Exclude<BotWorkflowAction, { action: 'run' }>): BotWorkflowResult {
@@ -45,6 +54,7 @@ export class BotWorkflowStore {
       case 'update': {
         const record = this.get(input.id)
         if (!record) return { status: 'not-found' }
+        if (workspaceSkillSource(record.sourceRef)) return { status: 'invalid' }
         if (!this.library.update(record.id, { ...input, trigger: null, sourceRef: record.sourceRef })) return { status: 'invalid' }
         break
       }

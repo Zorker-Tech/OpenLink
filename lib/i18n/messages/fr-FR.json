@@ -1333,5 +1333,20 @@
   "搜索技能": "Rechercher des compétences",
   "没有匹配的技能": "Aucune compétence correspondante",
   "电脑技能目录暂不可用。": "Le catalogue de l’ordinateur est temporairement indisponible.",
-  "打开电脑": "Ouvrir l’ordinateur"
+  "打开电脑": "Ouvrir l’ordinateur",
+  "有可用更新": "Mise à jour disponible",
+  "预览技能": "Aperçu de la compétence",
+  "工作区技能库": "Compétences de l’espace de travail",
+  "同步版本": "Synchroniser la version",
+  "添加到 Bot": "Ajouter au Bot",
+  "选择要发布的技能": "Choisir une compétence à publier",
+  "发布后，当前工作区成员可以查看此技能的指令。": "Après publication, les membres de l’espace de travail pourront lire les instructions de cette compétence.",
+  "发布版本": "Publier la version",
+  "添加带描述的本地技能后即可发布。": "Ajoutez une compétence locale avec une description pour la publier.",
+  "撤回这个技能的发布？": "Retirer la publication de cette compétence ?",
+  "撤回发布": "Retirer",
+  "暂无已发布技能": "Aucune compétence publiée",
+  "技能版本已变化，请重新预览。": "Cette compétence a changé. Consultez la nouvelle version.",
+  "暂时无法访问或更新工作区技能。": "Les compétences de l’espace de travail sont temporairement indisponibles.",
+  "来自工作区技能库": "Depuis le catalogue de l’espace de travail"
 }

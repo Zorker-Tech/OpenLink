@@ -4,6 +4,7 @@ import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
 import type { BotHistoryHit } from '../services/work-host/source/host/bot/bot-history-search.ts'
 import type { BotRuntimeSkillsResult, BotWorkflowAction, BotWorkflowResult } from '../services/work-host/source/shared/bot-workflows.ts'
+import type { WorkspaceSkillAction, WorkspaceSkillResult } from '../services/work-host/source/shared/workspace-skills.ts'
 
 export class WorkHostError extends Error {
   constructor(
@@ -128,6 +129,10 @@ export function configureBotWorkflows(agentId: string, input: BotWorkflowAction,
 
 export function getBotRuntimeSkills(agentId: string, signal: AbortSignal) {
   return request<BotRuntimeSkillsResult>('getBotRuntimeSkills', { agentId }, { timeoutMs: 10_000, signal })
+}
+
+export function configureWorkspaceSkills(actor: { agentId: string; workspaceId: string; userId: string; botName: string }, input: WorkspaceSkillAction, signal: AbortSignal) {
+  return request<WorkspaceSkillResult>('configureWorkspaceSkills', { ...actor, input }, { timeoutMs: 10_000, signal })
 }
 
 export function configureAccountVault(userId: string, input: Record<string, unknown>) {

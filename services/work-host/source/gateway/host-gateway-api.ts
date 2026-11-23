@@ -15,6 +15,7 @@ import { createBotVoiceCalls } from "../host/bot/bot-voice-calls.ts";
 import { createBotMeetings } from "../host/bot/bot-meetings.ts";
 import { parseBotWorkflowAction } from '../shared/bot-workflows.ts';
 import { PiWorkerClient } from '../host/bot/pi-worker-client.ts';
+import { parseWorkspaceSkillAction } from '../shared/workspace-skills.ts';
 import { searchBotHistory } from "../host/bot/bot-history-search.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
@@ -215,6 +216,21 @@ export function createHostGatewayApi(
       } catch {
         return { status: 'unavailable' };
       }
+    },
+    configureWorkspaceSkills: (args: { agentId?: unknown; workspaceId?: unknown; userId?: unknown; botName?: unknown; input?: unknown }) => {
+      const runtime = ports.botRuntime;
+      if (!runtime?.workspaceSkills) throw new Error('Workspace skills are unavailable');
+      const { agentId, workspaceId, userId, botName } = args ?? {};
+      const input = parseWorkspaceSkillAction(args?.input);
+      const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+      if (!input || typeof agentId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(agentId) ||
+          typeof workspaceId !== 'string' || !uuid.test(workspaceId) || typeof userId !== 'string' || !uuid.test(userId) ||
+          typeof botName !== 'string' || !botName.trim() || botName.length > 128) return { status: 'invalid' };
+      const agent = call(transcript, 'listAgentsSync')().find((candidate: any) => candidate.id === agentId);
+      if (!agent || agent.isGroup === true) return { status: 'not-found' };
+      const binding = runtime.readBinding(agentId);
+      if (binding && (binding.userId !== userId || binding.workspaceId !== workspaceId)) return { status: 'forbidden' };
+      return runtime.workspaceSkills.apply({ agentId, workspaceId, userId, botName }, input);
     },
     searchBotHistory: (args: unknown) => searchBotHistory(args, (agentId, beforeSeq) =>
       call(transcript, "getAgentTranscriptTail")(agentId, { beforeSeq, limit: 250 })),

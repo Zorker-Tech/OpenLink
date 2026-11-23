@@ -10,6 +10,7 @@ import { BotRuntimeStore } from "./bot-runtime-store.ts";
 import { BotConnectors } from './bot-connectors.ts';
 import { BotConnectorStore } from './bot-connector-store.ts';
 import { AccountVault } from './account-vault.ts';
+import { BotWorkspaceSkills } from '../skills/bot-workspace-skills.ts';
 import type { BotSubagents } from './bot-subagents.ts';
 import { dirname, join } from 'node:path';
 import { createSubstrateBotBoxProvider, type BotBoxProvider } from "./bot-box-provider.ts";
@@ -23,6 +24,7 @@ export interface BotRuntimeGateway {
   readonly subagents?: BotSubagents;
   readonly connectors?: BotConnectors;
   readonly accountVault?: AccountVault;
+  readonly workspaceSkills?: BotWorkspaceSkills;
   ensure(args: unknown): Promise<Record<string, unknown>>;
   status(args: unknown): Promise<Record<string, unknown>>;
   release(args: unknown): Promise<Record<string, unknown>>;
@@ -72,6 +74,7 @@ export function createBotRuntimeGateway(store: BotRuntimeStore): BotRuntimeGatew
     ...createBotRuntimeGatewayWithProvider(createSubstrateBotBoxProvider(store)),
     connectors: new BotConnectors(new BotConnectorStore(store.rootDir)),
     accountVault: new AccountVault(join(dirname(store.rootDir), 'account-vault')),
+    workspaceSkills: new BotWorkspaceSkills(join(dirname(store.rootDir), 'workspace-skills'), store.rootDir),
   };
 }
 

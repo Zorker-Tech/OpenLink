@@ -1333,5 +1333,20 @@
   "搜索技能": "Skills suchen",
   "没有匹配的技能": "Keine passenden Skills",
   "电脑技能目录暂不可用。": "Der Skill-Katalog des Computers ist vorübergehend nicht verfügbar.",
-  "打开电脑": "Computer öffnen"
+  "打开电脑": "Computer öffnen",
+  "有可用更新": "Update verfügbar",
+  "预览技能": "Skill ansehen",
+  "工作区技能库": "Workspace-Skills",
+  "同步版本": "Version synchronisieren",
+  "添加到 Bot": "Zu Bot hinzufügen",
+  "选择要发布的技能": "Skill zum Veröffentlichen auswählen",
+  "发布后，当前工作区成员可以查看此技能的指令。": "Nach dem Veröffentlichen können Mitglieder des Workspace die Anweisungen des Skills lesen.",
+  "发布版本": "Version veröffentlichen",
+  "添加带描述的本地技能后即可发布。": "Füge einen lokalen Skill mit Beschreibung hinzu, um ihn zu veröffentlichen.",
+  "撤回这个技能的发布？": "Veröffentlichung dieses Skills zurückziehen?",
+  "撤回发布": "Zurückziehen",
+  "暂无已发布技能": "Noch keine veröffentlichten Skills",
+  "技能版本已变化，请重新预览。": "Der Skill wurde geändert. Prüfe die neue Version.",
+  "暂时无法访问或更新工作区技能。": "Workspace-Skills sind vorübergehend nicht verfügbar.",
+  "来自工作区技能库": "Aus dem Workspace-Skill-Katalog"
 }

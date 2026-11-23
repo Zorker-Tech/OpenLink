@@ -2,11 +2,13 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { BotWorkspaceSkillCatalog } from '@/components/bot/bot-workspace-skills'
 import { useT } from '@/lib/i18n/client'
 import {
   WORKFLOW_INJECTED_BODY_LIMIT, WORKFLOW_MAX_DESCRIPTION_LENGTH, WORKFLOW_MAX_NAME_LENGTH,
   type BotRuntimeSkillsResult, type BotWorkflow, type BotWorkflowAction, type BotWorkflowResult,
 } from '@/services/work-host/source/shared/bot-workflows'
+import { workspaceSkillSource } from '@/services/work-host/source/shared/workspace-skills'
 
 type Editor =
   | { mode: 'edit'; id?: string; name: string; description: string; body: string; sourceRef?: string | null }
@@ -78,7 +80,7 @@ export function BotInstructionPanel({ botId, library }: { botId: string; library
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!editor) return
+    if (!editor || installed) return
     if (editor.mode === 'edit') {
       const { id, name, description, body } = editor
       const fields = { name, description, body }
@@ -102,6 +104,7 @@ export function BotInstructionPanel({ botId, library }: { botId: string; library
       : error === 'limit' ? t('已达到工作流数量上限。')
         : error === 'not-found' ? t('找不到工作流。')
           : t('暂时无法访问工作流。')
+  const installed = editor?.mode === 'edit' && workspaceSkillSource(editor.sourceRef) !== null
 
   return <div className="space-y-2">
     {workflows && !editor ? <>
@@ -128,14 +131,14 @@ export function BotInstructionPanel({ botId, library }: { botId: string; library
       <fieldset className="space-y-2" disabled={busy}>
         {editor.mode === 'edit' ? <>
           <label className="block space-y-1 text-xs">{t('名称')}
-            <input className={field} maxLength={WORKFLOW_MAX_NAME_LENGTH} required value={editor.name} onChange={event => setEditor({ ...editor, name: event.target.value })} />
+            <input className={field} maxLength={WORKFLOW_MAX_NAME_LENGTH} readOnly={installed} required value={editor.name} onChange={event => setEditor({ ...editor, name: event.target.value })} />
           </label>
           <label className="block space-y-1 text-xs">{t('Description')}
-            <input className={field} maxLength={WORKFLOW_MAX_DESCRIPTION_LENGTH} value={editor.description} onChange={event => setEditor({ ...editor, description: event.target.value })} />
+            <input className={field} maxLength={WORKFLOW_MAX_DESCRIPTION_LENGTH} readOnly={installed} value={editor.description} onChange={event => setEditor({ ...editor, description: event.target.value })} />
           </label>
-          {editor.sourceRef ? <p className="break-all text-xs text-[var(--app-muted)]">{editor.sourceRef}</p> : null}
+          {editor.sourceRef ? <p className="break-all text-xs text-[var(--app-muted)]">{installed ? t('来自工作区技能库') : editor.sourceRef}</p> : null}
           <label className="block space-y-1 text-xs">{isSkills ? t('技能指令') : t('工作流指令')}
-            <textarea className={field} maxLength={WORKFLOW_INJECTED_BODY_LIMIT} required rows={6} value={editor.body} onChange={event => setEditor({ ...editor, body: event.target.value })} />
+            <textarea className={field} maxLength={WORKFLOW_INJECTED_BODY_LIMIT} readOnly={installed} required rows={6} value={editor.body} onChange={event => setEditor({ ...editor, body: event.target.value })} />
           </label>
         </> : editor.mode === 'url' ? <label className="block space-y-1 text-xs">{isSkills ? t('技能链接') : t('工作流链接')}
           <input className={field} maxLength={2048} placeholder="https://" required type="url" value={editor.value} onChange={event => setEditor({ ...editor, value: event.target.value })} />
@@ -145,7 +148,7 @@ export function BotInstructionPanel({ botId, library }: { botId: string; library
         </label>}
       </fieldset>
       <div className="flex flex-wrap gap-1">
-        <Button disabled={busy} type="submit" size="sm">{t('保存')}</Button>
+        {installed ? null : <Button disabled={busy} type="submit" size="sm">{t('保存')}</Button>}
         <Button disabled={busy} variant="ghost" size="sm" type="button" onClick={() => { setEditor(null); setError('') }}>{t('取消')}</Button>
         {editor.mode === 'edit' && editor.id ? <Button disabled={busy} variant="ghost" size="sm" type="button" onClick={() => {
           if (editor.id && window.confirm(isSkills ? t('删除这个技能？') : t('删除这个工作流？'))) void update({ action: 'delete', id: editor.id })
@@ -159,6 +162,7 @@ export function BotInstructionPanel({ botId, library }: { botId: string; library
     </div> : null}
     {notice === 'queued' ? <p className="text-xs text-[var(--app-muted)]" role="status">{t('工作流已排队，结果会发到聊天。')}</p> : null}
     {!workflows && !error ? <p className="text-xs text-[var(--app-muted)]" role="status">{isSkills ? t('正在加载技能…') : t('正在加载工作流…')}</p> : null}
+    {isSkills && workflows && !editor ? <BotWorkspaceSkillCatalog botId={botId} localSkills={workflows} onInstall={setWorkflows} /> : null}
   </div>
 }
 

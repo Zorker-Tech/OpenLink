@@ -790,6 +790,23 @@ try {
   assert(read.result.instructions === skillInstruction && unavailable.result.status === 'not-found', 'The Worker read disabled skill instructions or lost enabled instructions')
   await skills(secondAgentId, { action: 'delete', id: 'release-writing' })
 
+  const workspaceSkill = (target, input, space = workspaceId) => request(baseUrl, 'configureWorkspaceSkills', {
+    agentId: target, userId, workspaceId: space, botName: 'Bot Smoke Agent', input,
+  })
+  const shareable = await skills(agentId, { action: 'create', name: 'Release brief', description: 'Write a release brief.', body: skillInstruction })
+  const shareableId = shareable.workflows[0].id
+  const posted = await workspaceSkill(agentId, { action: 'publish', id: shareableId })
+  assert(posted.status === 'ok' && posted.skills.length === 1 && !Object.hasOwn(posted.skills[0], 'body'), 'The workspace skill could not be published or the catalog leaked its body')
+  const { id: publishedId, version } = posted.skills[0]
+  assert((await workspaceSkill(secondAgentId, { action: 'list' }, randomUUID())).status === 'forbidden', 'The gateway accepted a conflicting workspace binding')
+  const reviewedSkill = await workspaceSkill(secondAgentId, { action: 'preview', id: publishedId })
+  assert(reviewedSkill.instructions === skillInstruction && reviewedSkill.skills[0]?.localVersion === null, 'The receiving Bot could not preview the published instructions')
+  const copied = await workspaceSkill(secondAgentId, { action: 'install', id: publishedId, version })
+  assert(copied.skills[0]?.localVersion === version && copied.privateSkills[0]?.body === skillInstruction, 'The workspace skill could not be installed into the receiving Bot')
+  assert((await workspaceSkill(agentId, { action: 'withdraw', id: publishedId })).skills.length === 0, 'The workspace skill could not be withdrawn')
+  await skills(agentId, { action: 'delete', id: shareableId })
+  await skills(secondAgentId, { action: 'delete', id: copied.privateSkills[0].id })
+
   const workflows = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input })
   const savedWorkflow = await workflows(secondAgentId, {
     action: 'import-text', markdown: '---\nname: Release checklist\n---\nCheck the release notes and reply with a release summary.',
