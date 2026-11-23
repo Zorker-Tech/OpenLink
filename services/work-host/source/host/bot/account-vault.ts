@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { EncryptedStateStore, record } from './bot-connector-store.ts'
+import type { BotRuntimeBinding } from './bot-runtime-store.ts'
 
 type LoginGrant = { botId: string; workspaceId: string }
 
@@ -49,6 +50,29 @@ export class AccountVault {
       entries: this.encrypted.read<Login[]>(file, scope, []),
       write: (entries: Login[]) => this.encrypted.write(file, scope, entries),
     }
+  }
+
+  async fillLogin(
+    binding: Pick<BotRuntimeBinding, 'userId' | 'botId' | 'workspaceId'>,
+    input: Record<string, unknown>,
+    fill: (login: { origin: string; url: string; username: string; password: string }) => Promise<{ outcome: string }>,
+  ): Promise<{ outcome: string }> {
+    const owner = normalizedId(binding.userId)
+    const botId = normalizedId(binding.botId)
+    const workspaceId = normalizedId(binding.workspaceId)
+    const { url, loginName } = input
+    const origin = loginOrigin(url)
+    if (!owner || !botId || !workspaceId || typeof url !== 'string' || !origin?.startsWith('https://')
+      || (loginName !== undefined && (typeof loginName !== 'string' || !loginName.trim() || loginName.length > 150))) {
+      return { outcome: 'invalid' }
+    }
+    const matches = this.logins(owner).entries.filter(login => login.origin === origin
+      && (loginName === undefined || login.name === loginName.trim())
+      && login.grants?.some(grant => grant.botId === botId && grant.workspaceId === workspaceId))
+    if (matches.length === 0) return { outcome: 'access-required' }
+    if (matches.length !== 1) return { outcome: 'select-login' }
+    const [{ username, password }] = matches
+    return fill({ origin, url: new URL(url).href, username, password })
   }
 
   configure(input: unknown, requestLoginId?: string) {

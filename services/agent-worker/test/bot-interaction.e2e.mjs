@@ -13,6 +13,7 @@ const fields = [
   { id: 'stage', label: 'Stage', kind: 'select', options: ['Draft', 'Review'], required: true },
 ]
 const vault = process.argv.includes('--vault')
+const vaultFill = process.argv.includes('--vault-fill')
 const groupAttachment = process.argv.includes('--group-attachment')
 const groupForm = process.argv.includes('--group-form')
 const attachment = groupAttachment || process.argv.includes('--attachment')
@@ -42,15 +43,19 @@ const model = createServer((request, response) => {
     }
     if (groupForm) {
       assert(body.tools.some(tool => tool.function?.name === 'AskUser'))
-      assert(!body.tools.some(tool => tool.function?.name === 'RequestVaultLogin'))
+      assert(!body.tools.some(tool => ['RequestVaultLogin', 'FillVaultLogin'].includes(tool.function?.name)))
     }
+    if (vaultFill) assert(body.tools.some(tool => tool.function?.name === 'FillVaultLogin'))
     resumed = body.messages.some(message => message.role === 'tool' && (attachment
       ? String(message.content).includes('File attached.')
-      : vault ? String(message.content).includes('"status":"saved"')
+      : vaultFill ? String(message.content).includes('"outcome":"filled"')
+        : vault ? String(message.content).includes('"status":"saved"')
         : String(message.content).includes('Launch plan') && String(message.content).includes('Review')))
     const call = {
       index: 0, id: 'call_form_fixture', type: 'function',
       function: attachment ? { name: 'SendFile', arguments: JSON.stringify({ path: 'output.txt' }) }
+        : vaultFill
+        ? { name: 'FillVaultLogin', arguments: JSON.stringify({ url: 'https://example.com/signin' }) }
         : vault
         ? { name: 'RequestVaultLogin', arguments: JSON.stringify({ name: 'Example', origin: 'https://example.com' }) }
         : { name: 'AskUser', arguments: JSON.stringify({ title: 'Project details', mode: 'form', fields }) },
@@ -117,7 +122,7 @@ try {
     ...(groupAttachment ? { groupFiles: true } : {}),
     attachments: [{ type: 'file', uploadId, batchId: randomUUID(), filename: 'note.txt', mediaType: 'text/plain',
       sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') }],
-  } : { message: vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}) })
+  } : { message: vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}) })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -158,11 +163,18 @@ try {
         assert(accepted.ok)
         answered = true
       }
+      if (vaultFill && event.type === 'openlink_bot_management' && event.parameters?.kind === 'vault-fill') {
+        assert.deepEqual(event.parameters, { kind: 'vault-fill', url: 'https://example.com/signin' })
+        asked = true
+        const accepted = await post('/v1/management/resolve', { id: event.id, result: { outcome: 'filled' } })
+        assert(accepted.ok)
+        answered = true
+      }
     }
   }
   assert(asked && answered && resumed, 'Expected the model turn to resume after tool delivery')
   if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
-  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
+  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])

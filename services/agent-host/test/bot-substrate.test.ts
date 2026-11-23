@@ -34,9 +34,14 @@ test('Bot substrate uses its own token, one sandbox per Bot key, and idempotent 
   context.after(async () => { await rm(storageRoot, { recursive: true, force: true }) })
   const created: string[] = []
   const cleaned: string[] = []
+  const filled: unknown[] = []
   let projectEndpoint = 'http://127.0.0.1:39001'
   const projectRuntimeManager = {
-    ensure: async () => ({ projectId: PROJECT_ID, opensandboxEndpoint: projectEndpoint }),
+    ensure: async () => ({ projectId: PROJECT_ID, opensandboxEndpoint: projectEndpoint, desktopEndpoint: 'http://127.0.0.1:6080' }),
+    fillBotChromeLogin: async (projectId: string, login: unknown) => {
+      filled.push({ projectId, login })
+      return { outcome: 'filled' }
+    },
     prepareSessionStorage: async () => {},
     ensureProjectGitRepository: async () => {},
     getGitPreviewSessionBinding: async () => undefined,
@@ -101,6 +106,16 @@ test('Bot substrate uses its own token, one sandbox per Bot key, and idempotent 
   assert.equal(payload.vncUrl, `http://desktop/${BOT_KEY}/vnc.html`)
   assert.equal(payload.created, true)
   assert.deepEqual(created, [BOT_KEY])
+
+  const fillUrl = `${base}/v1/substrate/bots/${BOT_KEY}/fill-login`
+  const login = { origin: 'https://example.test', url: 'https://example.test/sign-in', username: 'fixture', password: '{{SECRET_cnfdcypn}}' }
+  const fillBody = { userId: 'user', workspaceId: 'workspace', projectId: PROJECT_ID, ...login }
+  const form = (body: object, headers = substrateHeaders) => fetch(fillUrl, { method: 'POST', headers, body: JSON.stringify(body) })
+  assert.equal((await form(fillBody, { ...substrateHeaders, Authorization: `Bearer ${CODE_TOKEN}` })).status, 403)
+  assert.deepEqual(await (await form({ ...fillBody, workspaceId: 'other' })).json(), { outcome: 'unavailable' })
+  assert.deepEqual(filled, [])
+  assert.deepEqual(await (await form(fillBody)).json(), { outcome: 'filled' })
+  assert.deepEqual(filled, [{ projectId: PROJECT_ID, login: { ...login, botId: BOT_KEY.slice(4) } }])
 
   projectEndpoint = 'http://127.0.0.1:39002'
   const again = await fetch(ensureUrl, { method: 'POST', headers: substrateHeaders, body: substrateBody() })

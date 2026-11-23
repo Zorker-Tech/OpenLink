@@ -1901,6 +1901,38 @@ export async function startPromptHttpServer(
     }))
   }
 
+  async function handleBotSubstrateFill(
+    request: IncomingMessage,
+    response: import('node:http').ServerResponse,
+    botKey: string,
+  ): Promise<void> {
+    if (!isBotSubstrateKey(botKey)) throw new AgentHostError('INVALID_BODY', 'Bot substrate key is invalid')
+    const raw = await readJson(request)
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new AgentHostError('INVALID_BODY', 'Bot Chrome login is invalid')
+    const { userId: rawUserId, workspaceId: rawWorkspaceId, projectId, origin, url, username, password } = raw as Record<string, unknown>
+    const userId = safeIdentity(rawUserId, 'userId')
+    const workspaceId = safeIdentity(rawWorkspaceId, 'workspaceId')
+    if (typeof projectId !== 'string' || !isProjectId(projectId)
+      || typeof origin !== 'string' || origin.length > 2048 || typeof url !== 'string' || url.length > 2048
+      || typeof username !== 'string' || username.length > 256 || typeof password !== 'string' || !password || password.length > 4096) {
+      throw new AgentHostError('INVALID_BODY', 'Bot Chrome login is invalid')
+    }
+    const baseKey = `${userId}:${workspaceId}:${botKey}:`
+    const entry = [...sessions.entries()].find(([key, candidate]) =>
+      key.startsWith(baseKey) && candidate.projectId === projectId && candidate.persistent && !candidate.recovering)?.[1]
+    const manager = config.projectRuntimeManager
+    const fill = manager?.fillBotChromeLogin
+    if (!entry?.projectDesktop || entry.paused || entry.userPaused || !manager || !fill) {
+      return json(response, 200, { outcome: 'unavailable' })
+    }
+    const result = await withProjectDesktopLock(projectId, async () => {
+      await manager.resumeDesktop?.(projectId)
+      entry.lastUsedAt = Date.now()
+      return fill.call(manager, projectId, { botId: botKey.slice(4).toLowerCase(), origin, url, username, password })
+    }).catch(() => ({ outcome: 'unavailable' }))
+    json(response, 200, result)
+  }
+
   async function handleBotSubstrateDelete(
     request: IncomingMessage,
     response: import('node:http').ServerResponse,
@@ -2242,7 +2274,7 @@ export async function startPromptHttpServer(
       // The Bot substrate is a shared execution capability, not the Code
       // control plane. It has its own least-privilege token and never creates
       // or addresses a Code chat session.
-      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|desktop))?$/.exec(url.pathname)
+      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|desktop|fill-login))?$/.exec(url.pathname)
       if (botSubstrateMatch) {
         const substrateToken = config.substrateApiToken ?? config.apiToken
         if (!authorized(request, substrateToken)) throw new AgentHostError('AUTH_DENIED', 'Agent Host authorization is invalid')
@@ -2254,6 +2286,10 @@ export async function startPromptHttpServer(
         }
         if (request.method === 'POST' && action === 'desktop') {
           await handleBotSubstrateDesktop(request, response, botKey)
+          return
+        }
+        if (request.method === 'POST' && action === 'fill-login') {
+          await handleBotSubstrateFill(request, response, botKey)
           return
         }
         if (request.method === 'DELETE' && action === undefined) {

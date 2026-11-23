@@ -18,6 +18,7 @@ export interface ProjectRuntimeController {
   suspendDesktop?(projectId: string): Promise<ProjectDesktopControlResult>
   /** Unfreeze the Project desktop before serving a viewer or automation call. */
   resumeDesktop?(projectId: string): Promise<ProjectDesktopControlResult>
+  fillBotChromeLogin?: ProjectRuntimeManager['fillBotChromeLogin']
   /** Report whether the Project desktop is running, frozen or absent. */
   desktopStatus?(projectId: string): Promise<ProjectDesktopControlResult>
   prepareSessionStorage(projectId: string, userId: string, workspaceId: string, sessionId: string): Promise<string>
@@ -285,6 +286,12 @@ export class ProjectRuntimeRouter implements ProjectRuntimeController {
   async resumeDesktop(projectIdValue: string): Promise<ProjectDesktopControlResult> {
     const manager = await this.manager(projectIdValue)
     return manager.resumeDesktop?.(projectIdValue) ?? { suspended: false, state: 'unsupported' }
+  }
+
+  async fillBotChromeLogin(projectIdValue: string, login: Parameters<ProjectRuntimeManager['fillBotChromeLogin']>[1]) {
+    const manager = await this.manager(projectIdValue)
+    return manager === this.local && manager.fillBotChromeLogin
+      ? manager.fillBotChromeLogin(projectIdValue, login) : { outcome: 'unavailable' }
   }
 
   async desktopStatus(projectIdValue: string): Promise<ProjectDesktopControlResult> {

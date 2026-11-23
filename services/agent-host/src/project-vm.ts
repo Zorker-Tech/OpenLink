@@ -58,6 +58,7 @@ export interface ProjectVmMachineDriver {
   ensureMachine(name: string, spec: ProjectVmMachineSpec): Promise<void>
   bootstrapToolchain(name: string): Promise<void>
   runInMachine?(name: string, command: string, args?: string[]): Promise<ProjectVmCommandResult>
+  runInMachineWithInput?(name: string, command: string, args: string[], input: Uint8Array): Promise<ProjectVmCommandResult>
   /**
    * Feed a host file to a guest command's stdin. Provisioning uses this for
    * image archives so a multi-gigabyte tar never lands on the thin Project

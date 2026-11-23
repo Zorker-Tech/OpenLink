@@ -21,6 +21,8 @@ const hostEntry = join(packageRoot, 'dist', 'host.mjs')
 const gatewayToken = 'openlink-bot-smoke-token'
 const substrateToken = 'openlink-bot-smoke-substrate-token'
 const projectId = '2c51ca26-3cd0-4cb4-896d-2061de06098c'
+const userId = '99999999-9999-4999-8999-999999999999'
+const workspaceId = '88888888-8888-4888-8888-888888888888'
 const botId = '11111111-1111-4111-8111-111111111111'
 const assistantText = 'Hello from the Bot worker'
 const proactiveText = 'The fixture has a documented rollback check, but no matching test.'
@@ -30,6 +32,11 @@ const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late
 const inactiveReplyPrompt = 'Verify a queued reply while another conversation is active'
 const formPrompt = 'Collect the project details in a form'
 const formFields = [{ id: 'project', label: 'Project', kind: 'text', required: true }]
+const vaultFillPrompt = 'Fill the authorized documentation login'
+const vaultLogin = { origin: 'https://example.test', url: 'https://example.test/login', username: 'fixture-user', password: '{{SECRET_s23n8e5f}}' }
+let didFillVault = false
+let resolveVaultFill
+const vaultFillReceived = new Promise(resolve => { resolveVaultFill = resolve })
 const groupFormPrompt = 'Ask for the group project details'
 const groupFormId = 'group-form-fixture'
 const groupFormReply = 'I can continue with the group project.'
@@ -131,7 +138,7 @@ const substrate = createServer((request, response) => {
     if (request.method === 'POST' && url.pathname === '/api/bots/internal/manage') {
       const body = await readJson(request)
       assert(request.headers.authorization === `Bearer ${gatewayToken}`, 'The management callback was not authenticated')
-      assert(body.botId === botId && body.userId === 'smoke-user' && body.workspaceId === 'smoke-workspace', 'The management callback did not use the Bot binding scope')
+      assert(body.botId === botId && body.userId === userId && body.workspaceId === workspaceId, 'The management callback did not use the Bot binding scope')
       assert(body.action === 'create_routine' && body.schedule === '0 9 * * 1-5', 'The proactive routine request was not forwarded')
       return json(response, 201, { routine: { id: 'rollback-review', isEnabled: false } })
     }
@@ -149,6 +156,11 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'vault-fill-fixture') {
+        assert(didFillVault && JSON.stringify(body.result) === '{"outcome":"filled"}', 'The model did not receive a status-only Chrome result')
+        resolveVaultFill()
+        return response.writeHead(204).end()
+      }
       if (body.id === 'send-file-fixture') {
         assert(body.result?.attached === true, 'The Worker could not deliver its attachment')
         resolveAttachment()
@@ -165,6 +177,14 @@ const substrate = createServer((request, response) => {
       proactiveManagementResolved = true
       response.writeHead(204).end()
       return
+    }
+    if (request.method === 'POST' && url.pathname === `/v1/substrate/bots/bot-${botId}/fill-login`) {
+      const body = await readJson(request)
+      assert(request.headers.authorization === `Bearer ${substrateToken}`, 'The fill did not use the private substrate token')
+      assert(body.userId === userId && body.workspaceId === workspaceId && body.projectId === projectId, 'The fill lost its Bot binding')
+      assert(body.origin === vaultLogin.origin && body.url === vaultLogin.url && body.username === vaultLogin.username && body.password === vaultLogin.password, 'A different login reached the private Chrome route')
+      didFillVault = true
+      return json(response, 200, { outcome: 'filled' })
     }
     if (request.method === 'POST' && /^\/v1\/substrate\/bots\/[^/]+\/(?:ensure|desktop)$/.test(url.pathname)) {
       const body = await readJson(request)
@@ -200,7 +220,7 @@ const substrate = createServer((request, response) => {
         assert(temperature === 0.85 && maxTokens === 192, 'The first-response completion did not use its own sampling options')
         assert(systemPrompt.includes('in the user’s language') && latencySensitive, 'The first-reply request did not select the latency-sensitive path')
         const finished = dialogue.latestUserMessage === completeFirstReplyPrompt
-        if (dialogue.latestUserMessage === inactiveReplyPrompt || dialogue.latestUserMessage === formPrompt) return json(response, 200, { text: '' })
+        if (dialogue.latestUserMessage === inactiveReplyPrompt || dialogue.latestUserMessage === formPrompt || dialogue.latestUserMessage === vaultFillPrompt) return json(response, 200, { text: '' })
         if (dialogue.latestUserMessage === burstPrompt) {
           await delay(200)
           return json(response, 200, { text: JSON.stringify({ m: 'I’ll check each queued request', f: true, e: null }) })
@@ -267,6 +287,10 @@ const substrate = createServer((request, response) => {
         response.write(JSON.stringify({ type: 'extension_ui_request', id: 'form-fixture', method: 'form', title: 'Project details', fields: formFields }) + '\n')
         await formResponse
         response.write(JSON.stringify({ type: 'openlink_confirmation_resolved', id: 'form-fixture' }) + '\n')
+      }
+      if (body.message === vaultFillPrompt) {
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'vault-fill-fixture', parameters: { kind: 'vault-fill', url: vaultLogin.url } }) + '\n')
+        await vaultFillReceived
       }
       if (body.message.includes(burstPrompt)) {
         burstStarted += 1
@@ -362,8 +386,8 @@ try {
     agentId,
     botId,
     projectId,
-    userId: 'smoke-user',
-    workspaceId: 'smoke-workspace',
+    userId,
+    workspaceId,
     runtimeConfiguration: {
       providerId: 'deepseek',
       modelId: 'deepseek-v4-flash',
@@ -511,6 +535,12 @@ try {
   }
   assert(resolution?.event?.type === 'confirmation-resolved' && !JSON.stringify(resolution).includes('Launch plan'), 'The form did not resolve safely in history')
 
+  const { logins } = await request(baseUrl, 'configureAccountVault', { action: 'save', userId, name: 'Documentation', ...vaultLogin })
+  const { id: loginId, origin, updatedAt } = logins[0]
+  await request(baseUrl, 'configureAccountVault', { action: 'grant', userId, id: loginId, botId, workspaceId, origin, updatedAt })
+  await request(baseUrl, 'sendPrompt', { agentId, prompt: vaultFillPrompt, clientNonce: 'vault-fill-smoke-request', acceptOnly: true })
+  await Promise.race([vaultFillReceived, delay(8_000).then(() => { throw new Error('The Bot Chrome fill did not resolve') })])
+
   const attached = await request(baseUrl, 'sendPrompt', {
     agentId, prompt: '', clientNonce: 'bot-attachment-only-fixture', acceptOnly: true,
     attachmentUploads: [{ filename: 'note.txt', contentBase64: attachedBytes }],
@@ -569,8 +599,8 @@ try {
     agentId: secondAgentId,
     botId: '22222222-2222-4222-8222-222222222222',
     projectId,
-    userId: 'smoke-user',
-    workspaceId: 'smoke-workspace',
+    userId,
+    workspaceId,
     runtimeConfiguration: {
       providerId: 'deepseek',
       modelId: 'deepseek-v4-flash',

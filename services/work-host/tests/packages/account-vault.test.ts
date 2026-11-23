@@ -74,3 +74,32 @@ test('a vault grant binds an unchanged HTTPS login to one owned Bot and workspac
   assert(insecure)
   assert.deepEqual(vault.configure({ ...grant, id: insecure.id, origin: insecure.origin, updatedAt: insecure.updatedAt }), { error: 'INVALID_VAULT_REQUEST' })
 })
+
+test('vault autofill calls the Chrome transport only for an authorized account, workspace, Bot and origin', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'work-host-vault-fill-test-'))
+  t.after(() => rmSync(root, { force: true, recursive: true }))
+  const vault = new AccountVault(root)
+  const binding = { userId: owner, botId: '33333333-3333-4333-8333-333333333333', workspaceId: '44444444-4444-4444-8444-444444444444' }
+  const origin = 'https://example.test:8443'
+  const url = origin + '/login'
+  const username = 'alice'
+  const password = '{{SECRET_6wk2t4b4}}'
+  const saved = vault.configure({ action: 'save', userId: owner, name: 'Docs', origin, username, password }).logins?.[0]
+  assert(saved)
+  const calls: unknown[] = []
+  const fill = async (login: unknown) => { calls.push(login); return { outcome: 'filled' } }
+  assert.deepEqual(await vault.fillLogin(binding, { url }, fill), { outcome: 'access-required' })
+  vault.configure({ action: 'grant', ...binding, id: saved.id, origin, updatedAt: saved.updatedAt })
+  for (const changed of [{ userId: other }, { workspaceId: other }, { botId: other }]) {
+    assert.deepEqual(await vault.fillLogin({ ...binding, ...changed }, { url }, fill), { outcome: 'access-required' })
+  }
+  for (const otherUrl of ['https://example.test/login', 'https://sub.example.test:8443/login']) {
+    assert.deepEqual(await vault.fillLogin(binding, { url: otherUrl }, fill), { outcome: 'access-required' })
+  }
+  assert.deepEqual(calls, [])
+  assert.deepEqual(await vault.fillLogin(binding, { url }, fill), { outcome: 'filled' })
+  assert.deepEqual(calls, [{ origin, url, username, password }])
+  vault.configure({ action: 'revoke', userId: owner, id: saved.id, botId: binding.botId })
+  assert.deepEqual(await vault.fillLogin(binding, { url }, fill), { outcome: 'access-required' })
+  assert.equal(calls.length, 1)
+})

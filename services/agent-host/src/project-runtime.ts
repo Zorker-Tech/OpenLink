@@ -1224,6 +1224,25 @@ export class ProjectRuntimeManager {
     return this.desktopStatus(projectId)
   }
 
+  async fillBotChromeLogin(projectId: string, login: {
+    botId: string; origin: string; url: string; username: string; password: string
+  }): Promise<{ outcome: string }> {
+    const run = this.machineDriver.runInMachineWithInput
+    if (!run) return { outcome: 'unavailable' }
+    const input = Buffer.from(JSON.stringify(login))
+    try {
+      const result = await run.call(this.machineDriver, this.vmManager.machineName(projectId), 'sudo', [
+        '-n', '/usr/local/bin/node', '/opt/openlink/desktop/vault-chrome.mjs', 'fill',
+      ], input)
+      const { outcome } = JSON.parse(result.stdout)
+      return { outcome: ['filled', 'form-unavailable', 'page-changed', 'invalid'].includes(outcome) ? outcome : 'unavailable' }
+    } catch {
+      return { outcome: 'unavailable' }
+    } finally {
+      input.fill(0)
+    }
+  }
+
   async prepareSessionStorage(projectId: string, userId: string, workspaceId: string, sessionId: string): Promise<string> {
     for (const [value, label] of [[userId, 'userId'], [workspaceId, 'workspaceId'], [sessionId, 'sessionId']] as const) {
       if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)) throw new AgentHostError('INVALID_BODY', `${label} is invalid`)

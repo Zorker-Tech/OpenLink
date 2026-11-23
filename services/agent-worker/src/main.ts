@@ -1202,6 +1202,18 @@ class SdkAgentRuntime {
             const result = { status: saved ? 'saved' : 'dismissed' }
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
           },
+        }), defineTool({
+          name: 'FillVaultLogin',
+          label: 'Fill an authorized website login',
+          description: 'Fill an authorized vault login on the verified HTTPS login page in this Bot’s Chrome profile. Use only for sign-in requested by the user. This opens the page and fills the form without submitting it. The result contains only a status. If access is required, direct the user to grant this Bot access in the vault.',
+          parameters: Type.Object({
+            url: Type.String({ minLength: 1, maxLength: 2048, description: 'The verified HTTPS login page URL' }),
+            loginName: Type.Optional(Type.String({ minLength: 1, maxLength: 150, description: 'The user-selected vault login name when several logins are authorized' })),
+          }),
+          execute: async (_id, parameters) => {
+            const result = await this.manageBots({ kind: 'vault-fill', ...parameters })
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+          },
         })] : []),
         ...(this.worker.botMode && (!this.groupTurn || this.group?.files) ? [defineTool({
           name: 'SendFile',

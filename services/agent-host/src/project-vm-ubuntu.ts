@@ -5,6 +5,7 @@ import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/pr
 import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
+import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { AgentHostError } from './errors.js'
@@ -146,7 +147,7 @@ async function atomicWrite(path: string, data: string, mode = 0o600): Promise<vo
 function streamToCommand(
   file: string,
   args: string[],
-  sourcePath: string,
+  source: string | Uint8Array,
   timeoutMs = DEFAULT_STREAM_TIMEOUT_MS,
 ): Promise<ProjectVmCommandResult> {
   return new Promise((resolveResult, rejectResult) => {
@@ -182,7 +183,7 @@ function streamToCommand(
       settle(new Error('stream command has no stdin'))
       return
     }
-    pipeline(createReadStream(sourcePath), stdin).catch((error) => {
+    pipeline(typeof source === 'string' ? createReadStream(source) : Readable.from([source]), stdin).catch((error) => {
       child.kill('SIGKILL')
       settle(error instanceof Error ? error : new Error(String(error)))
     })
@@ -557,6 +558,11 @@ export class UbuntuQemuProjectVmDriver implements ProjectVmMachineDriver {
     }
   }
 
+  async runInMachineWithInput(name: string, command: string, args: string[], input: Uint8Array): Promise<ProjectVmCommandResult> {
+    const record = await this.requireRecord(stateDirectory(this.stateRoot, name))
+    return streamToCommand(this.ssh, this.sshArgs(record, [command, ...args], 10, 'yes'), input, 35_000)
+  }
+
   async copyToMachine(name: string, sourcePath: string, destinationPath: string): Promise<void> {
     const directory = stateDirectory(this.stateRoot, name)
     const record = await this.requireRecord(directory)
@@ -895,7 +901,7 @@ export class UbuntuQemuProjectVmDriver implements ProjectVmMachineDriver {
         throw new AgentHostError('PROVISIONING_FAILED', `Ubuntu Project VM ${name} exited during boot`, { retryable: true })
       }
       try {
-        await this.run(this.ssh, this.sshArgs(record, ['true'], 3), { timeout: 10_000, maxBuffer: MAX_BUFFER })
+        await this.run(this.ssh, this.sshArgs(record, ['true'], 3, 'accept-new'), { timeout: 10_000, maxBuffer: MAX_BUFFER })
         return
       } catch (error) {
         lastError = error
@@ -910,14 +916,15 @@ export class UbuntuQemuProjectVmDriver implements ProjectVmMachineDriver {
     )
   }
 
-  private sshArgs(record: UbuntuProjectVmRecord, command: string[], connectTimeoutSeconds = 10): string[] {
+  private sshArgs(record: UbuntuProjectVmRecord, command: string[], connectTimeoutSeconds = 10, hostKeyChecking: 'no' | 'accept-new' | 'yes' = 'no'): string[] {
     const directory = stateDirectory(this.stateRoot, record.name)
     return [
       '-i', stateFile(directory, 'id_ed25519'),
       '-p', String(record.sshPort),
       '-o', 'BatchMode=yes',
-      '-o', 'StrictHostKeyChecking=no',
-      '-o', 'UserKnownHostsFile=/dev/null',
+      '-o', 'StrictHostKeyChecking=' + hostKeyChecking,
+      '-o', 'UserKnownHostsFile=' + (hostKeyChecking === 'no' ? '/dev/null' : stateFile(directory, 'known_hosts')),
+      ...(hostKeyChecking === 'no' ? [] : ['-o', 'GlobalKnownHostsFile=/dev/null']),
       '-o', `ConnectTimeout=${connectTimeoutSeconds}`,
       `${record.guestUser}@127.0.0.1`,
       command.map(shellQuoteArgument).join(' '),

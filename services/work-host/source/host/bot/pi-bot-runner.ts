@@ -248,6 +248,8 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
               } catch {
                 result = { error: 'BOT_ATTACHMENT_WRITE_FAILED' };
               }
+            } else if (parameters.kind === 'vault-fill' && !direct) {
+              result = { outcome: 'unavailable' };
             } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
           }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });

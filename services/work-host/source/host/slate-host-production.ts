@@ -12,6 +12,7 @@ import { SlateHost, type HostExtensionRegistry, type HostRunnerComposition } fro
 import { getSlateAgentsRootDir } from "./storage/agent-paths.ts"
 import { BotRuntimeStore, type BotRuntimeBinding } from "./bot/bot-runtime-store.ts"
 import { createBotRuntimeGateway } from "./bot/bot-runtime-gateway.ts"
+import { fillBotChromeLogin } from "./bot/substrate-client.ts"
 import { createPiBotRunStep } from "./bot/pi-bot-runner.ts"
 import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts"
 import { createBotManagementClient } from './bot/bot-management-client.ts'
@@ -114,8 +115,13 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               manageBot: async (id, parameters) => {
-                if (parameters.kind !== 'mcp') return manageBot?.(id, parameters) ?? { error: 'BOT_MANAGEMENT_UNAVAILABLE' }
+                if (parameters.kind !== 'mcp' && parameters.kind !== 'vault-fill') return manageBot?.(id, parameters) ?? { error: 'BOT_MANAGEMENT_UNAVAILABLE' }
                 const current = botRuntimeStore.read(binding.agentId)
+                if (parameters.kind === 'vault-fill') {
+                  return !groupMember && current && botRuntime.accountVault
+                    ? botRuntime.accountVault.fillLogin(current, parameters, login => fillBotChromeLogin(current, login))
+                    : { outcome: 'unavailable' }
+                }
                 return !groupMember && connectors && current
                   ? connectors.tool(current, parameters) : { error: 'CONNECTOR_UNAVAILABLE' }
               },

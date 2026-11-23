@@ -111,7 +111,7 @@ function payloadOf(value: unknown): BotSubstratePayload {
 
 async function request(
   path: string,
-  init: { method: "POST" | "DELETE"; body: unknown; timeoutMs: number },
+  init: { method: "POST" | "DELETE"; body: unknown; timeoutMs: number; redirect?: "error" },
   attempts = 2,
 ): Promise<unknown> {
   const config = requiredConfig();
@@ -126,6 +126,7 @@ async function request(
           "Content-Type": "application/json",
         },
         body: JSON.stringify(init.body),
+        redirect: init.redirect ?? 'follow',
         cache: "no-store",
         signal: AbortSignal.timeout(init.timeoutMs),
       });
@@ -220,6 +221,30 @@ export async function releaseBotSubstrate(input: {
     if (error instanceof BotSubstrateError && (error.status === 404 || error.status === 503)) return;
     throw error;
   }
+}
+
+export async function fillBotChromeLogin(
+  binding: BotRuntimeBinding,
+  login: { origin: string; url: string; username: string; password: string },
+): Promise<{ outcome: string }> {
+  const config = botSubstrateConfig();
+  if (!config) return { outcome: 'unavailable' };
+  try {
+    const endpoint = new URL(config.baseUrl);
+    if (endpoint.protocol !== 'https:' && !(endpoint.protocol === 'http:' && ['127.0.0.1', '[::1]', 'localhost'].includes(endpoint.hostname))) {
+      return { outcome: 'unavailable' };
+    }
+  } catch {
+    return { outcome: 'unavailable' };
+  }
+  const result = await request(`/v1/substrate/bots/${encodeURIComponent(binding.boxKey)}/fill-login`, {
+    method: 'POST',
+    body: { userId: binding.userId, workspaceId: binding.workspaceId, projectId: binding.projectId, ...login },
+    timeoutMs: 45_000,
+    redirect: 'error',
+  }, 1).catch(() => null)
+  const outcome = result && typeof result === 'object' ? (result as { outcome?: unknown }).outcome : null
+  return { outcome: typeof outcome === 'string' && ['filled', 'form-unavailable', 'page-changed', 'invalid'].includes(outcome) ? outcome : 'unavailable' }
 }
 
 /** Answer a waiting Pi extension dialog through the Bot's own worker. */

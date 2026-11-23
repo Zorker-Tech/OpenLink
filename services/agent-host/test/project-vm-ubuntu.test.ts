@@ -168,6 +168,10 @@ test('creates, reattaches, stops and removes a durable Ubuntu Project VM', async
   const initrd = join(root, 'initrd')
   await writeFile(kernel, 'kernel')
   await writeFile(initrd, 'initrd')
+  const sshCommand = join(root, 'ssh')
+  await writeFile(sshCommand, '#!/usr/bin/env node\n' +
+    "const input = require('node:fs').readFileSync(0, 'utf8');\n" +
+    'process.stdout.write(JSON.stringify({ input, args: process.argv.slice(2) }));\n', { mode: 0o700 })
   const streamed: Array<{ file: string; args: string[]; sourcePath: string }> = []
   const driver = new UbuntuQemuProjectVmDriver({
     projectBaseDisk: base,
@@ -176,6 +180,7 @@ test('creates, reattaches, stops and removes a durable Ubuntu Project VM', async
     baseFingerprint: 'base-v1',
     stateRoot,
     socketRoot: join(root, 'sockets'),
+    sshCommand,
     run,
     stream: async (file, args, sourcePath) => {
       streamed.push({ file, args, sourcePath })
@@ -198,12 +203,20 @@ test('creates, reattaches, stops and removes a durable Ubuntu Project VM', async
       assert.ok(await stat(join(stateDirectory, file)).then(() => true), `${file} must be durable`)
     }
     assert.ok(calls.some((call) => call.file.endsWith('ssh') && call.args.at(-1)?.includes('podman version')))
+    assert.ok(calls.some(call => call.args.includes('StrictHostKeyChecking=accept-new') && call.args.includes('UserKnownHostsFile=' + join(stateDirectory, 'known_hosts'))))
 
     await driver.ensureMachine(name, spec())
     assert.equal(qemuStarts, 1, 'a running VM must be reattached, not restarted')
 
     const result = await driver.runInMachine(name, 'echo', ['hello'])
     assert.equal(result.stdout, 'ok\n')
+    const value = 'fixture password with whitespace'
+    const input = await driver.runInMachineWithInput(name, 'sudo', ['-n', 'fill'], Buffer.from(value))
+    const sent = JSON.parse(input.stdout)
+    assert.equal(sent.input, value)
+    assert(!sent.args.some((argument: string) => argument.includes(value)))
+    assert(sent.args.includes('StrictHostKeyChecking=yes'))
+    assert(sent.args.includes('UserKnownHostsFile=' + join(stateDirectory, 'known_hosts')))
     const archive = join(root, 'image.tar')
     await writeFile(archive, 'archive')
     await driver.streamToMachine(name, 'sudo', ['-n', 'podman', 'load'], archive)
