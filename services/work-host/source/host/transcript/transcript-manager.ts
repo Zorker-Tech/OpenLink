@@ -150,6 +150,7 @@ function callOn(target: unknown, method: string, args: any[]): any {
 }
 
 export class TranscriptManager {
+  enterBotRuntimeForSend?: (agentId: string) => (() => void) | undefined;
   readonly clientSideToolV2 = new ClientSideToolV2Producer();
   readonly sendPipeline = new SendPipeline(this);
   readonly turnRuntime = new TurnRuntime(this);

@@ -58,6 +58,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
     publishSubagents?.({ channel: 'subagents', payload: { parentAgentId: agentId, subagents: subagents.list(agentId) } })
   })
   const botRuntime = { ...createBotRuntimeGateway(botRuntimeStore), subagents }
+  const runtimeActivity = botRuntime.activity
   const transcribeAudio = createBotAudioTranscriber()
   const synthesizeSpeech = createBotSpeechSynthesizer()
   const mcpAuthCompletion = new HostMcpAuthCompletion({
@@ -77,15 +78,17 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
       // attached here, but only starts once the host says its background work
       // is ready, so its first tick never races the runner graph.
       const transcriptApi = extensions.api("transcript") as unknown as Record<string, any>
+      transcriptApi.enterBotRuntimeForSend = (agentId: string) => runtimeActivity?.enter(agentId)
       transcriptApi.ackObligations?.setFirstBotReplyGenerator((agentId: string, input: Parameters<typeof generateFirstBotReply>[1], signal: AbortSignal) => {
         const binding = botRuntimeStore.read(agentId)
-        return binding ? generateFirstBotReply(new PiWorkerClient(binding), input, signal) : Promise.resolve(null)
+        const generate = () => binding ? generateFirstBotReply(new PiWorkerClient(binding), input, signal) : Promise.resolve(null)
+        return runtimeActivity ? runtimeActivity.use(agentId, generate) : generate()
       })
       const inspirationRuntime = new InspirationRuntime({
         tm: transcriptApi,
         store: new InspirationStore(getSlateAgentsRootDir()),
-        listBindings: () => botRuntimeStore.list(),
-        getBinding: (agentId) => botRuntimeStore.read(agentId),
+        listBindings: () => botRuntimeStore.list().filter(binding => !runtimeActivity?.isRestarting(binding.agentId)),
+        getBinding: (agentId) => runtimeActivity?.isRestarting(agentId) ? null : botRuntimeStore.read(agentId),
         timeZone: () => {
           const value = transcriptApi.getUserTimeZone?.()
           return typeof value === "string" ? value : undefined
@@ -123,6 +126,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
             isBotRunner: true,
             runStep: createPiBotRunStep({
               agentId: binding.agentId,
+              ...(runtimeActivity ? { enterRuntime: () => runtimeActivity.enter(binding.agentId) } : {}),
               getBinding: () => botRuntimeStore.read(binding.agentId),
               emitGatewayEvent,
               groupMember,

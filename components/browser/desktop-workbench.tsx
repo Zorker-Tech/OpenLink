@@ -178,9 +178,10 @@ type DesktopWorkbenchProps = {
   }
   loadingLabel?: string
   onCanvasChange?: (canvas: HTMLCanvasElement | null) => void
+  initialDesktopUrl?: string
 }
 
-export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingLabel, onCanvasChange }: DesktopWorkbenchProps) {
+export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingLabel, onCanvasChange, initialDesktopUrl }: DesktopWorkbenchProps) {
   const t = useT()
   const [desktopUrl, setDesktopUrl] = useState<string | null>(null)
   const [status, setStatus] = useState<DesktopStatus>('connecting')
@@ -259,9 +260,12 @@ export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingL
 
   useEffect(() => {
     refreshedAddress.current = false
-    void connect()
+    if (initialDesktopUrl) {
+      setStatus('connecting')
+      setDesktopUrl(browserReachableGatewayUrl(initialDesktopUrl))
+    } else void connect()
     return () => request.current?.abort()
-  }, [connect])
+  }, [connect, initialDesktopUrl])
 
   return (
     <section aria-label={t('桌面')} className={`flex size-full min-h-0 flex-col ${theme('editor')}`}>

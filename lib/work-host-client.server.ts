@@ -556,13 +556,14 @@ export async function ensureBotBox(input: {
   userId: string
   workspaceId: string
   runtimeConfiguration: WorkHostRuntimeConfiguration
-}): Promise<WorkHostBotBox> {
+}, restart = false): Promise<WorkHostBotBox> {
   // A cold Project VM may have to boot before the Bot worker is ready. The
   // substrate ensure is bounded but deliberately longer than a warm chat
   // lease; the route's maxDuration leaves room for the full provisioning.
-  const result = await request<WorkHostBotBox>('ensureBotBox', input, { timeoutMs: 1_200_000 })
+  const command = restart ? 'restartBotBox' : 'ensureBotBox'
+  const result = await request<WorkHostBotBox>(command, input, { timeoutMs: 1_200_000 })
   if (typeof result?.desktopUrl !== 'string' || typeof result?.boxKey !== 'string') {
-    throw new WorkHostError('Work Host returned an incomplete Bot box', 502, 'ensureBotBox')
+    throw new WorkHostError('Work Host returned an incomplete Bot box', 502, command)
   }
   return result
 }

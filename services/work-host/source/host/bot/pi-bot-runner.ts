@@ -53,6 +53,7 @@ function deliveryGuidance(first: FirstBotReplyContext | undefined): string {
 export interface PiBotRunStepOptions {
   readonly agentId: string;
   readonly getBinding: () => BotRuntimeBinding | null;
+  readonly enterRuntime?: () => () => void;
   readonly emitGatewayEvent?: (event: unknown) => void;
   /** A group member turn must not drive the member's own DM stream. */
   readonly groupMember?: boolean;
@@ -110,7 +111,8 @@ function toolIdOf(event: Record<string, unknown>): string | undefined {
 export function createPiBotRunStep(options: PiBotRunStepOptions): RunnerStep {
   return async (step, context) => {
     if (step > 0) return { done: true };
-    return await runPiBotTurn(options, context);
+    const leave = options.enterRuntime?.();
+    try { return await runPiBotTurn(options, context); } finally { leave?.(); }
   };
 }
 

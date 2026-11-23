@@ -1129,8 +1129,11 @@ export async function startPromptHttpServer(
     }
   }
 
-  async function createEntry(request: PreparedSessionRequest): Promise<{ entry: SessionEntry; created: boolean }> {
+  async function createEntry(request: PreparedSessionRequest, restart = false): Promise<{ entry: SessionEntry; created: boolean }> {
     return withSessionCreationLock(request.baseKey, async () => {
+      if (restart && (await readUserPause(request) || activePromptControllers.has(request.baseKey))) {
+        throw new AgentHostError('SESSION_BUSY', 'The Bot runtime is active or paused', { retryable: true })
+      }
       const updateBrowser = async (entry: SessionEntry): Promise<boolean> => {
         // Omission means "leave the current optional capability unchanged" so
         // the browser-independent project keepalive cannot detach a live tab.
@@ -1143,7 +1146,7 @@ export async function startPromptHttpServer(
       // Re-check after waiting for another request that may have created the
       // same provider/model/agent runtime while this request was queued.
       const existingForKey = sessions.get(request.key)
-      if (existingForKey) {
+      if (existingForKey && !restart) {
         if (await updateBrowser(existingForKey)) return { entry: existingForKey, created: false }
       }
 
@@ -1153,10 +1156,17 @@ export async function startPromptHttpServer(
       for (const [existingKey, existing] of sessions) {
         if (!existingKey.startsWith(`${request.baseKey}:`)) continue
         if (existing.busy || existing.recovering) throw new AgentHostError('SESSION_BUSY', 'Agent session is changing model while a prompt is active', { retryable: true })
+        if (restart && existing.projectId !== request.projectId) throw new AgentHostError('INVALID_SESSION', 'The Bot runtime belongs to a different project')
+        existing.recovering = true
         desktopGateway.unregister(request.sessionId)
-        await existing.runtime.cleanup()
-        if (sessions.get(existingKey) === existing) sessions.delete(existingKey)
-        releaseDesktopState(request.sessionId)
+        try {
+          await existing.runtime.cleanup()
+          if (sessions.get(existingKey) === existing) sessions.delete(existingKey)
+          releaseDesktopState(request.sessionId)
+        } catch (error) {
+          existing.recovering = false
+          throw error
+        }
       }
       const botEntryCount = [...sessions.values()].filter((entry) => entry.persistent === true).length
       const isBotEntry = isBotSubstrateKey(request.sessionId)
@@ -1174,7 +1184,7 @@ export async function startPromptHttpServer(
       creatingSessions += 1
       try {
         const autoBrowser = request.browser ?? await ensureAgentBrowser(request)
-        const recoveredRuntime = await backend.recoverSession?.(
+        const recoveredRuntime = restart ? undefined : await backend.recoverSession?.(
           request.userId,
           request.workspaceId,
           request.sessionId,
@@ -1774,7 +1784,7 @@ export async function startPromptHttpServer(
     nativeSession?: AgentNativeSessionSnapshot
     agent?: 'pi' | 'codex'
     accessMode?: 'restricted' | 'ask' | 'open'
-  }): Promise<{ entry: SessionEntry; created: boolean }> {
+  }, restart = false): Promise<{ entry: SessionEntry; created: boolean }> {
     const prepared = await prepareSessionRequest({
       userId: input.userId,
       workspaceId: input.workspaceId,
@@ -1785,7 +1795,10 @@ export async function startPromptHttpServer(
       ...(input.agent === undefined ? {} : { agent: input.agent }),
       ...(input.accessMode === undefined ? {} : { accessMode: input.accessMode }),
     })
-    const result = await createEntry(prepared)
+    if (restart && (prepared.projectRuntime?.backend !== 'qemu-kvm' || !prepared.projectRuntime.desktopEndpoint)) {
+      throw new AgentHostError('BACKEND_NOT_CONFIGURED', 'Bot restart requires an isolated Project desktop workload')
+    }
+    const result = await createEntry(prepared, restart)
     result.entry.persistent = true
     if (result.entry.userPaused) throw new AgentHostError('SESSION_BUSY', 'Bot sandbox is paused by its owner', { retryable: true })
     if (result.entry.paused) {
@@ -1858,10 +1871,11 @@ export async function startPromptHttpServer(
     request: IncomingMessage,
     response: import('node:http').ServerResponse,
     botKey: string,
+    restart = false,
   ): Promise<void> {
     if (!isBotSubstrateKey(botKey)) throw new AgentHostError('INVALID_BODY', 'Bot substrate key is invalid')
     const body = parseBotSubstrateBody(await readJson(request))
-    const { entry, created } = await ensureBotSubstrateEntry({ botKey, ...body })
+    const { entry, created } = await ensureBotSubstrateEntry({ botKey, ...body }, restart)
     json(response, 200, {
       ...(await botSubstratePayload(entry, {
         ownerId: body.userId,
@@ -1886,6 +1900,7 @@ export async function startPromptHttpServer(
       const ensured = await ensureBotSubstrateEntry({ botKey, ...body })
       entry = ensured.entry
     } else {
+      if (entry.recovering) throw new AgentHostError('SESSION_BUSY', 'The Bot runtime is being replaced', { retryable: true })
       entry.persistent = true
       if (entry.paused) {
         await entry.runtime.resume?.()
@@ -1943,31 +1958,33 @@ export async function startPromptHttpServer(
     const userId = safeIdentity(raw.userId, 'userId')
     const workspaceId = safeIdentity(raw.workspaceId, 'workspaceId')
     const baseKey = `${userId}:${workspaceId}:${botKey}`
-    const matching = [...sessions.entries()].filter(([key]) => key.startsWith(`${baseKey}:`))
-    if (!matching.length) return json(response, 200, { ok: true, released: false })
-    if (matching.some(([, entry]) => entry.busy)) {
-      // The Bot row is already gone from the control plane. Hand the sandbox
-      // back to the Code idle policy instead of leaving a persistent workload
-      // that nothing will ever release.
-      for (const [, entry] of matching) entry.persistent = false
-      return json(response, 202, { ok: true, released: false, deferred: true })
-    }
-    activePromptControllers.get(baseKey)?.abort()
-    const failures: unknown[] = []
-    for (const [key, entry] of matching) {
-      entry.recovering = true
-      desktopGateway.unregister(botKey)
-      try {
-        await trackCleanup(entry.runtime.cleanup())
-        if (sessions.get(key) === entry) sessions.delete(key)
-        releaseDesktopState(botKey)
-      } catch (error) {
-        entry.recovering = false
-        failures.push(error)
+    await withSessionCreationLock(baseKey, async () => {
+      const matching = [...sessions.entries()].filter(([key]) => key.startsWith(`${baseKey}:`))
+      if (!matching.length) return json(response, 200, { ok: true, released: false })
+      if (matching.some(([, entry]) => entry.busy)) {
+        // The Bot row is already gone from the control plane. Hand the sandbox
+        // back to the Code idle policy instead of leaving a persistent workload
+        // that nothing will ever release.
+        for (const [, entry] of matching) entry.persistent = false
+        return json(response, 202, { ok: true, released: false, deferred: true })
       }
-    }
-    if (failures.length) throw new AgentHostError('SESSION_CLEANUP_FAILED', 'Bot sandbox cleanup failed', { retryable: true })
-    json(response, 200, { ok: true, released: true })
+      activePromptControllers.get(baseKey)?.abort()
+      const failures: unknown[] = []
+      for (const [key, entry] of matching) {
+        entry.recovering = true
+        desktopGateway.unregister(botKey)
+        try {
+          await trackCleanup(entry.runtime.cleanup())
+          if (sessions.get(key) === entry) sessions.delete(key)
+          releaseDesktopState(botKey)
+        } catch (error) {
+          entry.recovering = false
+          failures.push(error)
+        }
+      }
+      if (failures.length) throw new AgentHostError('SESSION_CLEANUP_FAILED', 'Bot sandbox cleanup failed', { retryable: true })
+      json(response, 200, { ok: true, released: true })
+    })
   }
 
   async function handleAgentDesktop(
@@ -2274,14 +2291,14 @@ export async function startPromptHttpServer(
       // The Bot substrate is a shared execution capability, not the Code
       // control plane. It has its own least-privilege token and never creates
       // or addresses a Code chat session.
-      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|desktop|fill-login))?$/.exec(url.pathname)
+      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|restart|desktop|fill-login))?$/.exec(url.pathname)
       if (botSubstrateMatch) {
         const substrateToken = config.substrateApiToken ?? config.apiToken
         if (!authorized(request, substrateToken)) throw new AgentHostError('AUTH_DENIED', 'Agent Host authorization is invalid')
         const botKey = decodeURIComponent(botSubstrateMatch[1]!)
         const action = botSubstrateMatch[2]
-        if (request.method === 'POST' && action === 'ensure') {
-          await handleBotSubstrateEnsure(request, response, botKey)
+        if (request.method === 'POST' && (action === 'ensure' || action === 'restart')) {
+          await handleBotSubstrateEnsure(request, response, botKey, action === 'restart')
           return
         }
         if (request.method === 'POST' && action === 'desktop') {

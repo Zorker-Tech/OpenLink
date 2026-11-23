@@ -1231,7 +1231,8 @@ class SdkAgentRuntime {
     const { runtime: modelRuntime, selected } = await this.modelSetup()
     const sessionManager = this.groupTurn ? SessionManager.inMemory(this.worker.workspaceRoot) : this.worker.sessionFile
       ? SessionManager.open(this.worker.sessionFile, this.worker.sessionRoot, this.worker.workspaceRoot)
-      : SessionManager.create(this.worker.workspaceRoot, this.worker.sessionRoot)
+      : this.worker.botMode ? SessionManager.continueRecent(this.worker.workspaceRoot, this.worker.sessionRoot)
+        : SessionManager.create(this.worker.workspaceRoot, this.worker.sessionRoot)
     if (this.worker.browserExtensionPath && !this.worker.browserCapabilityFile) throw new Error('OpenLink browser capability file is required when the extension is enabled')
     const resourceLoader = new DefaultResourceLoader({
       cwd: this.worker.workspaceRoot,

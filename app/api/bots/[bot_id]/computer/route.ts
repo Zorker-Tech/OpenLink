@@ -18,9 +18,13 @@ function errorResponse(code: string, status: number, retryable = false) {
  * returns a capability URL for its own sandbox.
  */
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ bot_id: string }> },
 ) {
+  const restart = new URL(request.url).searchParams.get('action') === 'restart'
+  if (restart && request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return errorResponse('INVALID_BODY', 415)
+  }
   const { bot_id: botId } = await params
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -40,7 +44,7 @@ export async function POST(
   try {
     // Always ensure before handing out a desktop: this resumes a paused
     // sandbox and refreshes a binding that a restart made stale.
-    const warmed = await warmBotRuntime(supabase, user.id, bot)
+    const warmed = await warmBotRuntime(supabase, user.id, bot, restart)
     // A successful desktop ensure is also proof the Bot runtime is ready; keep
     // the projection aligned so the composer does not stay disabled.
     await updateBotRuntimeState(supabase, user.id, bot.id, { status: 'ready' }).catch((stateError) => {

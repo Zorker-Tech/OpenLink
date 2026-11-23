@@ -175,6 +175,7 @@ export class SendPipeline {
     const hostReceiptEpochMs = Date.now();
     const hostReceiptPerfMs = performance.now();
     let pinnedConversation: LiveTranscriptSession | undefined;
+    let leaveBotRuntime: (() => void) | undefined;
     let ackGuard: (SendAckGuard & { [Symbol.dispose]?(): void }) | undefined;
     try {
       if (settings.directAddressedAcceptance !== true)
@@ -190,6 +191,7 @@ export class SendPipeline {
           : undefined;
       const targetAgent = settings.agentId ?? resolvedSession?.id;
       invariant(targetAgent != null, "A send target could not be resolved.");
+      leaveBotRuntime = this.tm.enterBotRuntimeForSend?.(targetAgent);
       const wasRunning = this.tm.runLifecycle
         .runningAgentIds()
         .has(targetAgent);
@@ -474,6 +476,7 @@ export class SendPipeline {
         ackGuard: ackGuardHandle,
       });
     } finally {
+      leaveBotRuntime?.();
       try {
         ackGuard?.[Symbol.dispose]?.();
       } catch {}

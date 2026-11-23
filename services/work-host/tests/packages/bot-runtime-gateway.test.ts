@@ -8,6 +8,7 @@ import { BotRuntimeStore, type BotRuntimeBinding } from "../../source/host/bot/b
 import { createSubstrateBotBoxProvider } from "../../source/host/bot/bot-box-provider.ts";
 import { createBotRuntimeGatewayWithProvider } from "../../source/host/bot/bot-runtime-gateway.ts";
 import type { BotBoxProvider } from "../../source/host/bot/bot-box-provider.ts";
+import { BotRuntimeActivity } from "../../source/host/bot/bot-runtime-activity.ts";
 
 const AGENT_ID = "11111111-1111-4111-8111-111111111111";
 const BOT_ID = "22222222-2222-4222-8222-222222222222";
@@ -43,6 +44,24 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 describe("the Bot runtime gateway", () => {
+  it("gives a restart exclusive use of one Bot and releases it even after failure", async () => {
+    const activity = new BotRuntimeActivity();
+    const leave = activity.enter(AGENT_ID);
+    await assert.rejects(activity.restart(AGENT_ID, async () => undefined), { code: 'BOT_RUNTIME_BUSY' });
+    leave();
+    let fail!: (error: Error) => void;
+    const failure = new Promise<never>((_resolve, reject) => { fail = reject; });
+    const pending = activity.restart(AGENT_ID, () => failure);
+    assert.throws(() => activity.enter(AGENT_ID), { code: 'BOT_RUNTIME_BUSY' });
+    await assert.rejects(activity.restart(AGENT_ID, async () => undefined), { code: 'BOT_RUNTIME_BUSY' });
+    assert.equal(await activity.use('another-agent', async () => 'ready'), 'ready');
+    const settled = assert.rejects(pending, /replacement failed/);
+    fail(new Error('replacement failed'));
+    await settled;
+    assert.equal(activity.isRestarting(AGENT_ID), false);
+    assert.equal(await activity.use(AGENT_ID, async () => 'ready'), 'ready');
+  });
+
   it("validates the ensure arguments and returns only the desktop capability", async () => {
     const provider: BotBoxProvider = {
       ensure: async (input) => ({

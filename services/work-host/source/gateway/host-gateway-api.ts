@@ -862,6 +862,19 @@ export function createHostGatewayApi(
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
       return ports.botRuntime.ensure(args);
     },
+    restartBotBox: (args: any) => {
+      const runtime = ports.botRuntime;
+      if (!runtime?.restart) throw new BotSubstrateError('Bot restart is unavailable', 503, 'BOT_RUNTIME_UNAVAILABLE', true);
+      if (typeof args?.agentId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(args.agentId)) {
+        throw new BotSubstrateError('Invalid Agent id', 400, 'BOT_RUNTIME_ARGS_INVALID', false);
+      }
+      const agent = call(transcript, 'listAgentsSync')().find((item: any) => item.id === args.agentId);
+      if (!agent || agent.isGroup) throw new BotSubstrateError('Bot runtime is unavailable', 404, 'BOT_NOT_FOUND', false);
+      if (agent.isRunning || runtime.subagents?.list(args.agentId).some(task => task.status === 'running')) {
+        throw new BotSubstrateError('The Bot runtime is busy', 409, 'BOT_RUNTIME_BUSY', true);
+      }
+      return runtime.restart(args);
+    },
     getBotBoxStatus: (args: any) => {
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
       return ports.botRuntime.status(args);

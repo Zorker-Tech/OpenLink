@@ -1368,5 +1368,10 @@
   "接管电脑": "Prendre le contrôle",
   "跳过此步骤": "Passer cette étape",
   "暂时无法交还电脑，请重试。": "Impossible de rendre le contrôle. Réessayez.",
-  "已处理": "Résolu"
+  "已处理": "Résolu",
+  "重启 Bot 运行环境": "Redémarrer l’environnement du Bot",
+  "重启此 Bot 的运行环境？": "Redémarrer l’environnement de ce Bot ?",
+  "Bot 仍有任务在运行，请等任务结束后重试。": "Le Bot a encore des tâches actives. Réessayez après leur exécution.",
+  "重启失败，请重试。": "Le redémarrage a échoué. Réessayez.",
+  "正在重启 Bot 运行环境…": "Redémarrage de l’environnement du Bot…"
 }

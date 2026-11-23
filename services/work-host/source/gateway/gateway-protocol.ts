@@ -161,6 +161,7 @@ const COMMAND_NAMES = [
   "executeRoutedMcpTool",
   "listBoxMcpServers",
   "ensureBotBox",
+  "restartBotBox",
   "getBotBoxStatus",
   "releaseBotBox",
   "respondBotExtensionUi",

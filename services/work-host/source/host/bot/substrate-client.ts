@@ -164,14 +164,15 @@ async function request(
 
 async function boxRequest(
   path: string,
-  init: { method: "POST" | "DELETE"; body: unknown; timeoutMs: number },
+  init: { method: "POST" | "DELETE"; body: unknown; timeoutMs: number; redirect?: "error" },
+  attempts = 2,
 ): Promise<BotSubstratePayload> {
-  return payloadOf(await request(path, init));
+  return payloadOf(await request(path, init, attempts));
 }
 
-export async function ensureBotSubstrate(input: BotSubstrateEnsureInput): Promise<BotSubstratePayload> {
+export async function ensureBotSubstrate(input: BotSubstrateEnsureInput, restart = false): Promise<BotSubstratePayload> {
   const boxKey = botBoxKey(input.botId);
-  return await boxRequest(`/v1/substrate/bots/${encodeURIComponent(boxKey)}/ensure`, {
+  return await boxRequest(`/v1/substrate/bots/${encodeURIComponent(boxKey)}/${restart ? 'restart' : 'ensure'}`, {
     method: "POST",
     body: {
       userId: input.userId,
@@ -183,7 +184,8 @@ export async function ensureBotSubstrate(input: BotSubstrateEnsureInput): Promis
       ...(input.accessMode === undefined ? {} : { accessMode: input.accessMode }),
     },
     timeoutMs: DEFAULT_ENSURE_TIMEOUT_MS,
-  });
+    ...(restart ? { redirect: 'error' as const } : {}),
+  }, restart ? 1 : 2);
 }
 
 export async function getBotSubstrateDesktop(input: BotSubstrateEnsureInput): Promise<BotSubstratePayload> {

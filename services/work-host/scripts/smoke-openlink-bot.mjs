@@ -67,6 +67,7 @@ const handoffResult = 'I verified the selected account and continued the task.'
 let resolveHandoff
 let returnedHandoff = false
 const handoffWait = new Promise(resolve => { resolveHandoff = resolve })
+const restartedBoxes = new Set()
 const delegatedParentPrompt = 'Delegate a local workspace review.'
 const delegatedTask = 'Read the project notes and report the approved plan.'
 const delegatedResult = 'The workspace review verified the approved plan.'
@@ -291,15 +292,20 @@ const substrate = createServer((request, response) => {
       didFillVault = true
       return json(response, 200, { outcome: 'filled' })
     }
-    if (request.method === 'POST' && /^\/v1\/substrate\/bots\/[^/]+\/(?:ensure|desktop)$/.test(url.pathname)) {
+    if (request.method === 'POST' && /^\/v1\/substrate\/bots\/[^/]+\/(?:ensure|desktop|restart)$/.test(url.pathname)) {
       const body = await readJson(request)
       assert(typeof body.projectId === 'string', 'substrate ensure did not receive a projectId')
       assert(body.runtimeConfiguration?.providerId === 'deepseek', 'substrate ensure did not receive the runtime configuration')
       const boxKey = decodeURIComponent(url.pathname.split('/')[4] ?? '')
+      if (url.pathname.endsWith('/restart')) {
+        assert(request.headers.authorization === `Bearer ${substrateToken}`, 'The restart did not use the private substrate token')
+        assert(!restartedBoxes.has(boxKey), 'The restart was dispatched more than once')
+        restartedBoxes.add(boxKey)
+      }
       return json(response, 200, {
         ok: true,
         boxKey,
-        sandboxId: 'sandbox-smoke',
+        sandboxId: restartedBoxes.has(boxKey) ? 'sandbox-restarted' : 'sandbox-smoke',
         workerUrl: substrateUrl,
         workerHeaders: { 'X-OpenLink-Agent-Worker-Token': 'worker-token' },
         desktopUrl: `${substrateUrl}/desktop/vnc.html`,
@@ -866,6 +872,13 @@ try {
     if (!handoffEntry) await delay(50)
   }
   assert(handoffEntry?.message?.widget?.method === 'computer-handoff' && handoffEntry.message.widget.prompt === handoffInstruction, 'The handoff card was not written to the target transcript')
+  const restartInput = { agentId: secondAgentId, botId: '22222222-2222-4222-8222-222222222222', projectId, userId, workspaceId,
+    runtimeConfiguration: { providerId: 'deepseek', modelId: 'deepseek-v4-flash', apiKey: 'fixture', baseUrl: 'https://api.deepseek.com', revision: 'smoke-revision' } }
+  const restart = () => fetch(baseUrl + '/api/restartBotBox', {
+    method: 'POST', headers: { Authorization: `Bearer ${gatewayToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(restartInput),
+  })
+  const busyRestart = await restart()
+  assert(busyRestart.status === 409 && restartedBoxes.size === 0, 'Restart interrupted a waiting Bot turn')
   const handoffReceipt = await request(baseUrl, 'respondBotExtensionUi', { agentId: secondAgentId, id: handoffId, computerHandoff: true, confirmed: true })
   assert(handoffReceipt.ok === true, 'The handoff could not be completed')
   let continuedHandoff = false
@@ -880,6 +893,15 @@ try {
     body: JSON.stringify({ agentId: secondAgentId, id: handoffId, computerHandoff: true, confirmed: true }),
   })
   assert(repeatedHandoff.status === 410, 'The gateway did not report an already closed handoff as expired')
+  let replacement = await restart()
+  const restartDeadline = Date.now() + 5_000
+  while (replacement.status === 409 && Date.now() < restartDeadline) {
+    await delay(100)
+    replacement = await restart()
+  }
+  assert(replacement.ok && (await replacement.json()).sandboxId === 'sandbox-restarted', 'The idle Bot runtime was not replaced')
+  assert((await request(baseUrl, 'getBotBoxStatus', { agentId: secondAgentId })).sandboxId === 'sandbox-restarted', 'The restarted Worker binding was not saved')
+  assert((await request(baseUrl, 'getBotBoxStatus', { agentId })).sandboxId === 'sandbox-smoke', 'Another Bot was affected by the restart')
 
   await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: teachingPrompt, clientNonce: randomUUID(), acceptOnly: true, teachWorkflow: true, requireQuickBotReply: true,
     attachmentUploads: [{ filename: 'demonstration-1.jpg', contentBase64: Buffer.from([255, 216, 255, 217]).toString('base64') }] })

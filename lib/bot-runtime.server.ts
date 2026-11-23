@@ -73,6 +73,7 @@ export async function warmBotRuntime(
   supabase: ServerSupabaseClient,
   userId: string,
   bot: BotSummary,
+  restart = false,
 ): Promise<{ ready: true; agent: 'pi'; desktopUrl: string }> {
   if (!bot.runtimeKey) {
     throw new BotRuntimeError('BOT_RUNTIME_NOT_READY', 'BOT_RUNTIME_NOT_READY', 409, false)
@@ -105,7 +106,7 @@ export async function warmBotRuntime(
       userId,
       workspaceId: bot.workspaceId,
       runtimeConfiguration,
-    })
+    }, restart)
     return { ready: true, agent: 'pi', desktopUrl: box.desktopUrl }
   } catch (error) {
     throw workHostRuntimeError(error)

@@ -1538,5 +1538,10 @@
   "交还给 Bot": "Return control to Bot",
   "接管电脑": "Take over computer",
   "跳过此步骤": "Skip this step",
-  "暂时无法交还电脑，请重试。": "Could not return control. Try again."
+  "暂时无法交还电脑，请重试。": "Could not return control. Try again.",
+  "重启 Bot 运行环境": "Restart Bot runtime",
+  "重启此 Bot 的运行环境？": "Restart this Bot’s runtime?",
+  "Bot 仍有任务在运行，请等任务结束后重试。": "The Bot still has active tasks. Try again when they finish.",
+  "重启失败，请重试。": "The runtime could not restart. Try again.",
+  "正在重启 Bot 运行环境…": "Restarting Bot runtime…"
 }

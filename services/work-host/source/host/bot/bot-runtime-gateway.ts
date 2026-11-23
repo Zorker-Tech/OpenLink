@@ -11,6 +11,7 @@ import { BotConnectors } from './bot-connectors.ts';
 import { BotConnectorStore } from './bot-connector-store.ts';
 import { AccountVault } from './account-vault.ts';
 import { BotWorkspaceSkills } from '../skills/bot-workspace-skills.ts';
+import { BotRuntimeActivity } from './bot-runtime-activity.ts';
 import type { BotSubagents } from './bot-subagents.ts';
 import { dirname, join } from 'node:path';
 import { createSubstrateBotBoxProvider, type BotBoxProvider } from "./bot-box-provider.ts";
@@ -25,7 +26,9 @@ export interface BotRuntimeGateway {
   readonly connectors?: BotConnectors;
   readonly accountVault?: AccountVault;
   readonly workspaceSkills?: BotWorkspaceSkills;
+  readonly activity?: BotRuntimeActivity;
   ensure(args: unknown): Promise<Record<string, unknown>>;
+  restart?(args: unknown): Promise<Record<string, unknown>>;
   status(args: unknown): Promise<Record<string, unknown>>;
   release(args: unknown): Promise<Record<string, unknown>>;
   respondExtensionUi(args: unknown, groupMember?: boolean): Promise<Record<string, unknown>>;
@@ -79,28 +82,37 @@ export function createBotRuntimeGateway(store: BotRuntimeStore): BotRuntimeGatew
 }
 
 export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): BotRuntimeGateway {
+  const activity = new BotRuntimeActivity();
+  const configure = async (args: unknown, restart: boolean) => {
+    const body = recordOf(args, "Bot runtime configuration");
+    const input = {
+      agentId: textOf(body, "agentId"),
+      botId: textOf(body, "botId"),
+      projectId: textOf(body, "projectId"),
+      userId: textOf(body, "userId"),
+      workspaceId: textOf(body, "workspaceId"),
+      runtimeConfiguration: runtimeConfigurationOf(body.runtimeConfiguration),
+      ...(body.nativeSession === undefined ? {} : { nativeSession: body.nativeSession as { header: Record<string, unknown>; entries: ReadonlyArray<Record<string, unknown>> } }),
+      agent: "pi" as const,
+      accessMode: "restricted" as const,
+    };
+    const restartProvider = provider.restart;
+    if (restart && !restartProvider) throw new BotSubstrateError('Bot restart is unavailable', 503, 'BOT_RUNTIME_UNAVAILABLE', true);
+    const endpoint = restart && restartProvider
+      ? await activity.restart(input.agentId, () => restartProvider.call(provider, input))
+      : await activity.use(input.agentId, () => provider.ensure(input));
+    return {
+      ok: true,
+      boxKey: endpoint.boxKey,
+      sandboxId: endpoint.sandboxId,
+      desktopUrl: endpoint.desktopUrl,
+      vncUrl: endpoint.vncUrl,
+    };
+  };
   return {
-    async ensure(args: unknown) {
-      const body = recordOf(args, "Bot runtime ensure");
-      const endpoint = await provider.ensure({
-        agentId: textOf(body, "agentId"),
-        botId: textOf(body, "botId"),
-        projectId: textOf(body, "projectId"),
-        userId: textOf(body, "userId"),
-        workspaceId: textOf(body, "workspaceId"),
-        runtimeConfiguration: runtimeConfigurationOf(body.runtimeConfiguration),
-        ...(body.nativeSession === undefined ? {} : { nativeSession: body.nativeSession as { header: Record<string, unknown>; entries: ReadonlyArray<Record<string, unknown>> } }),
-        agent: "pi",
-        accessMode: "restricted",
-      });
-      return {
-        ok: true,
-        boxKey: endpoint.boxKey,
-        sandboxId: endpoint.sandboxId,
-        desktopUrl: endpoint.desktopUrl,
-        vncUrl: endpoint.vncUrl,
-      };
-    },
+    activity,
+    ensure: args => configure(args, false),
+    restart: args => configure(args, true),
 
     async status(args: unknown) {
       const body = recordOf(args, "Bot runtime status");
@@ -110,7 +122,9 @@ export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): B
 
     async release(args: unknown) {
       const body = recordOf(args, "Bot runtime release");
-      return { ok: true, released: await provider.release(textOf(body, "agentId")) };
+      const agentId = textOf(body, "agentId");
+      await activity.waitForRestart(agentId);
+      return { ok: true, released: await activity.use(agentId, () => provider.release(agentId)) };
     },
 
     async respondExtensionUi(args: unknown, groupMember = false) {

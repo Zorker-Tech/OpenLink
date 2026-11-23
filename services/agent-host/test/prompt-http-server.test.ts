@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -10,6 +10,84 @@ import test from 'node:test'
 import { startPromptHttpServer, type PromptRuntimeBackend } from '../src/prompt-http-server.js'
 import { createPreviewTargetId } from '../src/preview-target-id.js'
 import type { ProjectRuntimeManager } from '../src/project-runtime.js'
+
+test('restarting a Bot replaces only its isolated Worker and reuses its durable files', { timeout: 10_000 }, async (context) => {
+  const storageRoot = await mkdtemp(join(tmpdir(), 'openlink-bot-restart-'))
+  const projectId = '2c51ca26-3cd0-4cb4-896d-2061de06098c'
+  const token = 'test-agent-host-restart-token'
+  const created = new Map<string, number>()
+  const cleaned: string[] = []
+  const staleCleanups: string[] = []
+  let releaseCleanup!: () => void
+  let beginCleanup!: () => void
+  const cleanupStarted = new Promise<void>(resolve => { beginCleanup = resolve })
+  const cleanupGate = new Promise<void>(resolve => { releaseCleanup = resolve })
+  const manager = {
+    ensure: async () => ({ backend: 'qemu-kvm', desktopEndpoint: 'http://127.0.0.1:6080/vnc.html', browserHostEndpoint: 'http://127.0.0.1:1' }),
+    prepareSessionStorage: async (_project: string, _owner: string, _workspace: string, id: string) => {
+      const path = join(storageRoot, 'sessions', id)
+      await mkdir(path, { recursive: true })
+      return path
+    },
+    ensureProjectGitRepository: async () => undefined,
+    getGitPreviewSessionBinding: async () => null,
+  } as unknown as ProjectRuntimeManager
+  const backend: PromptRuntimeBackend = {
+    createSession: async (_user, _workspace, sessionId) => {
+      const count = (created.get(sessionId) ?? 0) + 1
+      created.set(sessionId, count)
+      return {
+        sandboxId: `${sessionId}-${count}`,
+        desktopEndpoint: async () => ({ url: 'http://127.0.0.1:6080/vnc.html', headers: {} }),
+        workerEndpoint: async () => ({ url: 'http://127.0.0.1:43130', headers: {} }),
+        prompt: async () => new Response(),
+        cleanup: async () => {
+          cleaned.push(`${sessionId}-${count}`)
+          if (sessionId === 'bot-first' && count === 1) { beginCleanup(); await cleanupGate }
+        },
+      }
+    },
+    cleanupSession: async (_user, _workspace, id) => { staleCleanups.push(id) },
+    close: async () => undefined,
+  }
+  const runtime = await startPromptHttpServer({ host: '127.0.0.1', port: 0, apiToken: token, storageRoot,
+    projectRuntimeManager: manager, transport: 'test', sessionIdleTtlMs: 60_000, botMaxSessions: 2 }, backend)
+  context.after(async () => {
+    releaseCleanup()
+    runtime.server.close()
+    await runtime.shutdown()
+    await rm(storageRoot, { recursive: true, force: true })
+  })
+  const address = runtime.server.address() as AddressInfo
+  const base = `http://127.0.0.1:${address.port}`
+  const post = (id: string, action: string, authorized = true) => fetch(`${base}/v1/substrate/bots/${id}/${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...(authorized ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ userId: 'user', workspaceId: 'workspace', projectId,
+      runtimeConfiguration: { providerId: 'test', modelId: 'model', apiKey: 'fixture', baseUrl: 'https://example.invalid/v1', revision: 'rev' } }),
+    signal: AbortSignal.timeout(5_000),
+  })
+  const first = await post('bot-first', 'ensure')
+  assert.equal(first.status, 200)
+  assert.equal((await first.json()).sandboxId, 'bot-first-1')
+  const second = await post('bot-second', 'ensure')
+  assert.equal(second.status, 200)
+  assert.equal((await second.json()).sandboxId, 'bot-second-1')
+  const durable = join(storageRoot, 'sessions', 'bot-first', 'private-file')
+  await writeFile(durable, 'retained')
+  assert.equal((await post('bot-first', 'restart', false)).status, 403)
+
+  const replacement = post('bot-first', 'restart')
+  await cleanupStarted
+  assert.equal((await post('bot-first', 'desktop')).status, 409)
+  const following = post('bot-first', 'ensure')
+  releaseCleanup()
+  assert.equal((await (await replacement).json()).sandboxId, 'bot-first-2')
+  assert.equal((await (await following).json()).sandboxId, 'bot-first-2')
+  assert.equal((await (await post('bot-second', 'ensure')).json()).sandboxId, 'bot-second-1')
+  assert.deepEqual(cleaned, ['bot-first-1'])
+  assert.deepEqual(staleCleanups, ['bot-first', 'bot-second', 'bot-first'])
+  assert.equal(await readFile(durable, 'utf8'), 'retained')
+})
 
 test('Codex plugin snapshot invalidation is authenticated and explicit', async (context) => {
   const storageRoot = await mkdtemp(join(tmpdir(), 'openlink-plugin-invalidate-route-'))
