@@ -4,6 +4,7 @@ export type AppComposerProps = {
     disabled: boolean;
     showRoutine?: boolean;
     showVoice?: boolean;
+    voiceControl?: ReactNode;
     status?: ReactNode;
     reply?: {
         excerpt: string;
@@ -27,5 +28,5 @@ export type AppComposerProps = {
         onRemove: (index: number) => void;
     };
 };
-export declare function AppComposer({ displayName, disabled, showRoutine, showVoice, status, reply, replyPlaceholder, groupMembers, value, onChange, onSend, onCreateRoutine, attachments, }: AppComposerProps): import("react").JSX.Element;
+export declare function AppComposer({ displayName, disabled, showRoutine, showVoice, voiceControl, status, reply, replyPlaceholder, groupMembers, value, onChange, onSend, onCreateRoutine, attachments, }: AppComposerProps): import("react").JSX.Element;
 //# sourceMappingURL=AppComposer.d.ts.map

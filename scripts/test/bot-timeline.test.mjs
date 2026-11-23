@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createTimelineTimeFormatter, foldTimeline } from '../../packages/zorker-bot-demo/dist/app/timeline-rows.js'
 import { createMessageMentionMatcher, splitMessagePrompt } from '../../lib/bot-message-content.ts'
 import { decodeBotTimelineCache, encodeBotTimelineCache, mergeBotTimelineSnapshot } from '../../lib/bot-transcript-cache.ts'
+import { botAttachmentByteRange } from '../../lib/bot-attachments.ts'
 
 import {
   OPTIMISTIC_USER_ENTRY_PREFIX,
@@ -21,6 +22,18 @@ function user(id, timestampMs, content = id) {
 function agent(id, timestampMs, content = id) {
   return { kind: 'agent-message', id, content, timestampMs }
 }
+
+test('voice attachments project into the timeline and support byte ranges', () => {
+  const record = normalizeWorkHostEntry({ id: 'voice-note', kind: 'user-attachment', file_name: 'voice.weba', timestampMs: 10 })
+  assert.deepEqual(record.attachment, { name: 'voice.weba', kind: 'media', audio: true })
+  const reply = normalizeWorkHostEntry({ id: 'voice-reply', kind: 'send-message', message: { type: 'attachment', file_name: 'reply.m4a' }, timestampMs: 20 })
+  assert.deepEqual(reply.attachment, { name: 'reply.m4a', kind: 'media', audio: true })
+  assert.deepEqual(botAttachmentByteRange('bytes=0-1', 100), { start: 0, end: 1 })
+  assert.deepEqual(botAttachmentByteRange('bytes=99-10000', 100), { start: 99, end: 99 })
+  assert.deepEqual(botAttachmentByteRange('bytes=-4', 100), { start: 96, end: 99 })
+  assert.equal(botAttachmentByteRange('bytes=100-', 100), 'unsatisfiable')
+  assert.equal(botAttachmentByteRange('bytes=0-1,10-20', 100), null)
+})
 
 test('timeline cache stores a bounded stable tail and restores only matching work identities', () => {
   const bot = { id: 'room', workAgentId: 'agent', runtimeStatus: 'ready', kind: 'bot' }

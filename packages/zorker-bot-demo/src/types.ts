@@ -46,6 +46,7 @@ export type MessageReaction = { emoji: string; by: string }
 export type TranscriptAttachment = {
   name: string
   kind: 'media' | 'file'
+  audio?: true
   batchId?: string
 }
 

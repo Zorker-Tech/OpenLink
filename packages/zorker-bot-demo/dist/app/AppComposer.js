@@ -1,7 +1,7 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useEffect, useId, useRef, useState, } from 'react';
 import { ClockIcon, MicIcon, PlusIcon, SendArrowIcon, } from '../components/icons';
-export function AppComposer({ displayName, disabled, showRoutine = true, showVoice = true, status, reply, replyPlaceholder = 'Reply…', groupMembers, value, onChange, onSend, onCreateRoutine, attachments, }) {
+export function AppComposer({ displayName, disabled, showRoutine = true, showVoice = true, voiceControl, status, reply, replyPlaceholder = 'Reply…', groupMembers, value, onChange, onSend, onCreateRoutine, attachments, }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const [caret, setCaret] = useState(0);
     const [mentionIndex, setMentionIndex] = useState(0);
@@ -126,5 +126,5 @@ export function AppComposer({ displayName, disabled, showRoutine = true, showVoi
                                         return;
                                     event.preventDefault();
                                     attachments.onAdd(Array.from(event.clipboardData.files));
-                                }, onSelect: (event) => setCaret(event.currentTarget.selectionStart), placeholder: placeholder, ref: fieldRef, rows: 1, value: value })] }), _jsxs("div", { className: "zbd-app-composer-actions", children: [showVoice ? _jsx("button", { "aria-label": "Voice message", className: "zbd-composer-mic zbd-app-composer-mic", disabled: disabled, type: "button", children: _jsx(MicIcon, { size: 15 }) }) : null, _jsx("button", { "aria-label": "Send message", className: "zbd-composer-send zbd-app-composer-send", "data-ready": canSend ? '' : undefined, "data-working": disabled ? '' : undefined, disabled: disabled || !canSend, onClick: submit, type: "button", children: _jsx(SendArrowIcon, { size: 16 }) })] })] })] }));
+                                }, onSelect: (event) => setCaret(event.currentTarget.selectionStart), placeholder: placeholder, ref: fieldRef, rows: 1, value: value })] }), _jsxs("div", { className: "zbd-app-composer-actions", children: [voiceControl ?? (showVoice ? _jsx("button", { "aria-label": "Voice message", className: "zbd-composer-mic zbd-app-composer-mic", disabled: disabled, type: "button", children: _jsx(MicIcon, { size: 15 }) }) : null), _jsx("button", { "aria-label": "Send message", className: "zbd-composer-send zbd-app-composer-send", "data-ready": canSend ? '' : undefined, "data-working": disabled ? '' : undefined, disabled: disabled || !canSend, onClick: submit, type: "button", children: _jsx(SendArrowIcon, { size: 16 }) })] })] })] }));
 }

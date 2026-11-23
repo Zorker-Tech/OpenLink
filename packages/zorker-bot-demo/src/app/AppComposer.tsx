@@ -18,6 +18,7 @@ export type AppComposerProps = {
   disabled: boolean
   showRoutine?: boolean
   showVoice?: boolean
+  voiceControl?: ReactNode
   status?: ReactNode
   reply?: { excerpt: string; onJump: () => void; onCancel: () => void }
   replyPlaceholder?: string
@@ -34,6 +35,7 @@ export function AppComposer({
   disabled,
   showRoutine = true,
   showVoice = true,
+  voiceControl,
   status,
   reply,
   replyPlaceholder = 'Reply…',
@@ -253,14 +255,14 @@ export function AppComposer({
           />
         </div>
         <div className="zbd-app-composer-actions">
-          {showVoice ? <button
+          {voiceControl ?? (showVoice ? <button
             aria-label="Voice message"
             className="zbd-composer-mic zbd-app-composer-mic"
             disabled={disabled}
             type="button"
           >
             <MicIcon size={15} />
-          </button> : null}
+          </button> : null)}
           <button
             aria-label="Send message"
             className="zbd-composer-send zbd-app-composer-send"

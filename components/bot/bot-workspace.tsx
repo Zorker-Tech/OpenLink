@@ -9,7 +9,6 @@ import {
 } from '@zorker/bot-demo'
 import {
   AppCommandPalette,
-  AppComposer,
   AppTranscript,
   OpenLinkAppShell,
   type AppSession,
@@ -17,6 +16,7 @@ import {
 import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
 import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
+import { BotVoiceComposer } from '@/components/bot/bot-voice-composer'
 import { BOT_ATTACHMENT_BYTES, BOT_ATTACHMENT_LIMIT, type BotAttachmentUpload } from '@/lib/bot-attachments'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
@@ -1335,7 +1335,8 @@ export function BotWorkspace({
                   {activeConfirmations.filter(question => !activeTranscript.some(entry => entry.kind === 'confirmation' && entry.confirmation.id === question.id)).map(question => (
                     renderBotInteraction(activeBot.id, { ...question, status: 'pending' })
                   ))}
-                  <AppComposer
+                  <BotVoiceComposer
+                    key={activeBot.id}
                     attachments={{
                       names: (attachmentDrafts[activeBot.id] ?? []).map(file => file.name),
                       pickLabel: t('添加附件'),

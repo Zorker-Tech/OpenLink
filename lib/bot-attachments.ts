@@ -3,6 +3,20 @@ export const BOT_ATTACHMENT_BYTES = 2 * 1024 * 1024
 
 export type BotAttachmentUpload = { filename: string; contentBase64: string }
 
+export function botAttachmentByteRange(header: string | null, length: number): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = header?.match(/^bytes=(\d{0,15})-(\d{0,15})$/i)
+  if (!match || (!match[1] && !match[2])) return null
+  if (!length) return 'unsatisfiable'
+  const last = length - 1
+  if (!match[1]) {
+    const suffix = Number(match[2])
+    return suffix > 0 ? { start: Math.max(0, length - suffix), end: last } : 'unsatisfiable'
+  }
+  const start = Number(match[1])
+  const end = match[2] ? Math.min(last, Number(match[2])) : last
+  return start <= end ? { start, end } : 'unsatisfiable'
+}
+
 export function parseBotAttachmentUploads(value: unknown): BotAttachmentUpload[] | null {
   if (!Array.isArray(value) || !value.length || value.length > BOT_ATTACHMENT_LIMIT) return null
   const uploads: BotAttachmentUpload[] = []

@@ -46,11 +46,12 @@ let resolveGroupForm
 const groupFormResponse = new Promise(resolve => { resolveGroupForm = resolve })
 const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
+const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const groupInput = [
   { filename: 'group-note.txt', contentBase64: Buffer.from('Group project notes.').toString('base64') },
-  { filename: 'group-checklist.txt', contentBase64: Buffer.from('Group checklist.').toString('base64') },
+  { filename: 'group-voice.wav', contentBase64: voiceBytes },
 ]
-const groupOutput = { filename: 'group-result.txt', contentBase64: Buffer.from('A shared result.').toString('base64') }
+const groupOutput = { filename: 'group-result.wav', contentBase64: voiceBytes }
 let groupUploadsObserved = 0
 let resolveGroupAttachment
 const groupAttachmentResult = new Promise(resolve => { resolveGroupAttachment = resolve })
@@ -253,7 +254,9 @@ const substrate = createServer((request, response) => {
         assert(body.groupFiles === true, 'The group did not grant file delivery to its member')
         for (const input of groupInput) {
           assert(body.message.includes(input.filename), 'One file from the batch is missing from the group history')
-          assert(body.attachments?.some(file => file.filename === input.filename && file.contentBase64 === input.contentBase64), 'An attachment from the same batch did not reach the group member')
+          const received = body.attachments?.find(file => file.filename === input.filename)
+          assert(received?.contentBase64 === input.contentBase64, 'An attachment from the same batch did not reach the group member')
+          if (input.filename.endsWith('.wav')) assert(received.mediaType === 'audio/wav', 'The group worker lost the audio type')
         }
         assert(!body.attachments.some(file => file.filename === 'note.txt' || file.filename === 'result.txt'), 'A private file crossed into the group')
         groupUploadsObserved += 1
@@ -686,6 +689,7 @@ try {
     if (file === groupOutput) assert([agentId, secondAgentId].includes(entry.author?.id), 'The shared file is missing its member author')
     const download = await request(baseUrl, 'readBotAttachment', { agentId: groupAgentId, entryId: entry.id })
     assert(download?.filename === file.filename && download?.contentBase64 === file.contentBase64, 'The group attachment could not be downloaded')
+    if (file.filename.endsWith('.wav')) assert(download.mediaType === 'audio/wav', 'The audio attachment lost its playback type')
   }
 
   await request(baseUrl, 'sendPrompt', {

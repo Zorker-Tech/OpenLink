@@ -2,6 +2,7 @@ import type { OpenLinkAgentEvent } from '@/lib/agent-runtime/events'
 import type { PendingBeat, TranscriptAttachment, TranscriptEntry } from '@zorker/bot-demo'
 import { botConfirmationRequest, parseBotQuestionWidget, type BotConfirmationRequest } from './bot-confirmations.ts'
 import { isSilentBotReply } from '../services/work-host/source/shared/bot-delivery-text.ts'
+import { AUDIO_MIME_FROM_EXTENSION, extensionOf } from '../services/work-host/source/shared/media/media-extensions.ts'
 
 export type BotActivityStatus = 'running' | 'done' | 'failed'
 
@@ -103,7 +104,7 @@ function messageAuthor(value: unknown) {
 }
 
 function isMediaFile(name: string) {
-  return /\.(?:avif|gif|heic|jpeg|jpg|png|svg|webp|m4a|mp3|ogg|wav|webm|mov|mp4)$/i.test(name)
+  return /\.(?:avif|gif|heic|jpeg|jpg|png|svg|webp|webm|mov|mp4)$/i.test(name)
 }
 
 function activity(
@@ -213,13 +214,14 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
 
   if (kind === 'user-attachment') {
     const name = text(entry.file_name) || text(entry.file_path).split(/[/\\]/).at(-1) || 'Attachment'
-    const isMedia = typeof entry.width === 'number' || typeof entry.height === 'number' || isMediaFile(name)
+    const audio = Object.hasOwn(AUDIO_MIME_FROM_EXTENSION, extensionOf(name))
+    const isMedia = audio || typeof entry.width === 'number' || typeof entry.height === 'number' || isMediaFile(name)
     const batchId = safeId(entry.batchId, '')
     const reactions = reactionsOf(entry.reactions)
     return {
       kind: 'user-message', id, content: `[${name}]`, timestampMs: at,
       ...messageMetadata(entry), ...(reactions ? { reactions } : {}),
-      attachment: { name, kind: isMedia ? 'media' : 'file', ...(batchId ? { batchId } : {}) },
+      attachment: { name, kind: isMedia ? 'media' : 'file', ...(audio ? { audio: true } : {}), ...(batchId ? { batchId } : {}) },
     }
   }
 
@@ -314,12 +316,13 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
     const batchId = safeId(entry.batchId ?? message.batchId, '')
     const author = messageAuthor(entry.author)
     const reactions = reactionsOf(entry.reactions)
+    const audio = Object.hasOwn(AUDIO_MIME_FROM_EXTENSION, extensionOf(name))
     return {
       kind: 'agent-message', id, content: `[${name}]`, timestampMs: at,
       ...messageMetadata(entry, message.reply_to),
       ...(author ? { author } : {}),
       ...(reactions ? { reactions } : {}),
-      attachment: { name, kind: type !== 'attachment' || isMediaFile(name) ? 'media' : 'file', ...(batchId ? { batchId } : {}) },
+      attachment: { name, kind: audio || type !== 'attachment' || isMediaFile(name) ? 'media' : 'file', ...(audio ? { audio: true } : {}), ...(batchId ? { batchId } : {}) },
     }
   }
 

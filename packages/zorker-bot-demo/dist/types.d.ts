@@ -36,6 +36,7 @@ export type MessageReaction = {
 export type TranscriptAttachment = {
     name: string;
     kind: 'media' | 'file';
+    audio?: true;
     batchId?: string;
 };
 export type AgentMessageEntry = {

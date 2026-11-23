@@ -182,6 +182,9 @@ export function MessageBubble({
     >
       {attachment ? (
         <>
+          {attachmentUrl && attachment.audio && (
+            <audio className="zbd-audio-message" src={`${attachmentUrl}?preview=1`} aria-label={attachment.name} preload="none" controls />
+          )}
           {attachmentUrl && attachment.kind === 'media' && /\.(?:png|jpeg|jpg|gif|webp)$/i.test(attachment.name) && (
             <img src={`${attachmentUrl}?preview=1`} alt={attachment.name} loading="lazy" className="mb-2 max-h-52 max-w-full rounded-lg object-contain" onError={event => { event.currentTarget.hidden = true }} />
           )}

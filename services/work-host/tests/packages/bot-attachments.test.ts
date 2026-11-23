@@ -31,4 +31,21 @@ test('Bot attachments preserve filenames and bytes and only read the addressed c
   const [groupFile] = await prepareBotGroupAttachments('agent-one', transcript)
   assert(groupFile?.type === 'file')
   assert.equal(groupFile.contentBase64, contentBase64)
+
+  const audioBytes = Buffer.from('524946462400000057415645666d7420', 'hex').toString('base64')
+  const [audio, disguised] = await stageBotAttachmentUploads('agent-one', [
+    { filename: 'voice.wav', contentBase64: audioBytes },
+    { filename: 'disguised.weba', contentBase64: Buffer.from('<html>not audio</html>').toString('base64') },
+  ])
+  assert(audio && disguised)
+  const audioEntries = [
+    { kind: 'user-attachment', id: 'recording', file_path: audio.path, file_name: audio.name },
+    { kind: 'send-message', id: 'reply', message: { type: 'attachment', url: disguised.path, file_name: disguised.name } },
+  ]
+  assert.equal((await findBotAttachment('agent-one', audioEntries, 'recording'))?.mediaType, 'audio/wav')
+  assert.equal((await findBotAttachment('agent-one', audioEntries, 'reply'))?.mediaType, 'application/octet-stream')
+  const [workerAudio] = await prepareBotGroupAttachments('agent-one', audioEntries.slice(0, 1))
+  assert(workerAudio?.type === 'file')
+  assert.equal(workerAudio.mediaType, 'audio/wav')
+  assert.equal(workerAudio.contentBase64, audioBytes)
 })

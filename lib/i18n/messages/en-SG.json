@@ -1369,5 +1369,20 @@
   "凭据已保存，Bot 的等待已结束。": "The login was saved. The Bot is no longer waiting.",
   "添加附件": "Add attachments",
   "移除附件 {name}": "Remove attachment {name}",
-  "最多添加 4 个附件，每个文件不超过 2 MiB。": "Attach up to 4 files, each no larger than 2 MiB."
+  "最多添加 4 个附件，每个文件不超过 2 MiB。": "Attach up to 4 files, each no larger than 2 MiB.",
+  "麦克风需要 HTTPS 或 localhost。": "Microphone access requires HTTPS or localhost.",
+  "当前浏览器无法录音。": "This browser cannot record audio.",
+  "录音失败，请重试。": "Could not record audio. Try again.",
+  "录音超过 2 MiB。": "The recording exceeds 2 MiB.",
+  "未录到音频。": "No audio was recorded.",
+  "语音消息": "Voice message",
+  "未获得麦克风权限。": "Microphone permission was denied.",
+  "等待麦克风权限…": "Waiting for microphone permission…",
+  "正在准备录音…": "Preparing the recording…",
+  "录音中": "Recording",
+  "录制语音消息": "Record voice message",
+  "试听语音消息": "Preview voice message",
+  "丢弃录音": "Discard recording",
+  "停止录音": "Stop recording",
+  "添加到消息": "Add to message"
 }

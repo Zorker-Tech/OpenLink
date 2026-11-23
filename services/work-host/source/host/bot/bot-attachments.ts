@@ -3,6 +3,7 @@ import { open, realpath } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { AUDIO_MIME_FROM_EXTENSION } from '../../shared/media/media-extensions.ts'
 import { getAgentMediaStoreRoots } from '../attachments/attachment-paths.ts'
 import { ingestAttachmentBytes } from '../attachments/attachments-service.ts'
 import { resolveSlateAgentDir } from '../storage/agent-paths.ts'
@@ -12,6 +13,21 @@ import { record } from './bot-connector-store.ts'
 const MAX_BYTES = 2 * 1024 * 1024
 const MAX_ENCODED = Math.ceil(MAX_BYTES / 3) * 4
 const images = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' } as Record<string, string>
+
+function audioMime(extension: string, data: Buffer): string | undefined {
+  const mime = AUDIO_MIME_FROM_EXTENSION[extension]
+  if (!mime || data.length < 12) return undefined
+  const tag = data.toString('ascii', 0, 4)
+  const frameSync = data[0] === 0xff && (data[1]! & 0xe0) === 0xe0
+  const valid =
+    mime === 'audio/webm' ? data.readUInt32BE(0) === 0x1a45dfa3
+    : mime === 'audio/ogg' ? tag === 'OggS'
+    : mime === 'audio/mp4' ? data.toString('ascii', 4, 8) === 'ftyp'
+    : mime === 'audio/flac' ? tag === 'fLaC'
+    : mime === 'audio/wav' ? tag === 'RIFF' && data.toString('ascii', 8, 12) === 'WAVE'
+    : (mime === 'audio/aac' || mime === 'audio/mpeg') && (data.toString('ascii', 0, 3) === 'ID3' || frameSync)
+  return valid ? mime : undefined
+}
 
 export type BotGroupAttachment = { type: 'attachment'; url: string; file_name: string }
 export type BotGroupAttachmentAccess = {
@@ -96,15 +112,17 @@ export async function findBotAttachment(agentId: string, entries: unknown, entry
   const { path, name } = reference
   const data = await readBotAttachment(agentId, path)
   if (!data) return null
-  return { filename: name, contentBase64: data.toString('base64'), mediaType: images[extname(path).toLowerCase()] ?? 'application/octet-stream' }
+  const extension = extname(path).toLowerCase()
+  return { filename: name, contentBase64: data.toString('base64'), mediaType: images[extension] ?? audioMime(extension, data) ?? 'application/octet-stream' }
 }
 
 function toWorkerAttachment(path: string, name: string, data: Buffer, batchId: string) {
-  const imageType = images[extname(path).toLowerCase()]
+  const extension = extname(path).toLowerCase()
+  const imageType = images[extension]
   const contentBase64 = data.toString('base64')
   if (imageType) return { type: 'image' as const, filename: name, mediaType: imageType, url: `data:${imageType};base64,${contentBase64}` }
   return {
-    type: 'file' as const, uploadId: randomUUID(), batchId, filename: name, mediaType: 'application/octet-stream',
+    type: 'file' as const, uploadId: randomUUID(), batchId, filename: name, mediaType: audioMime(extension, data) ?? 'application/octet-stream',
     sizeBytes: data.length, sha256: createHash('sha256').update(data).digest('hex'), contentBase64,
   }
 }
