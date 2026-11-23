@@ -3,8 +3,10 @@
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import { BotTeaching } from '@/components/bot/bot-teaching'
+import { BotSnapshotControls } from '@/components/bot/bot-snapshot-controls'
 import { Button } from '@/components/ui/button'
 import { useT } from '@/lib/i18n/client'
+import { parseBotSnapshotResult, type BotSnapshotMutation } from '@/services/work-host/source/shared/bot-snapshots'
 import { RotateCw } from 'lucide-react'
 import { useRef, useState } from 'react'
 
@@ -44,22 +46,24 @@ export function BotWorkspaceView({
     storageKey: 'openlink-bot-workspace-width',
   })
 
-  async function restartRuntime() {
-    if (restartInFlight.current || handoff || !window.confirm(t('重启此 Bot 的运行环境？'))) return
+  async function replaceRuntime(snapshot?: BotSnapshotMutation) {
+    if (restartInFlight.current || handoff) return null
     restartInFlight.current = true
     setRestarting(true)
     setRestartError(null)
     setDesktopUrl(undefined)
     try {
-      const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/computer?action=restart`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', cache: 'no-store',
+      const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/computer?action=${snapshot ? 'snapshot' : 'restart'}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot ?? {}), cache: 'no-store',
       })
-      if (response.status === 409) { setRestartError('busy'); return }
-      const result = await response.json() as { desktopUrl?: string }
+      if (response.status === 409) { setRestartError('busy'); return null }
+      const result = await response.json() as { desktopUrl?: string; snapshotResult?: unknown }
       if (!response.ok || typeof result.desktopUrl !== 'string') throw new Error('The Bot runtime could not restart')
       setDesktopUrl(result.desktopUrl)
+      return snapshot ? parseBotSnapshotResult(result.snapshotResult) : null
     } catch {
       setRestartError('failed')
+      return null
     } finally {
       restartInFlight.current = false
       setRestarting(false)
@@ -87,8 +91,9 @@ export function BotWorkspaceView({
           <h1 className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold tracking-[-0.05px] text-[var(--app-foreground)]">
             {botName}&apos;s computer
           </h1>
+          {!handoff ? <BotSnapshotControls botId={botId} busy={restarting} onMutation={replaceRuntime} /> : null}
           {!handoff ? <button aria-label={t('重启 Bot 运行环境')} title={t('重启 Bot 运行环境')} className="zbd-window-action shrink-0 disabled:opacity-50" type="button" disabled={restarting}
-            onClick={() => { void restartRuntime() }}><RotateCw aria-hidden className={`size-3.5 ${restarting ? 'motion-safe:animate-spin' : ''}`} /></button> : null}
+            onClick={() => { if (window.confirm(t('重启此 Bot 的运行环境？'))) void replaceRuntime() }}><RotateCw aria-hidden className={`size-3.5 ${restarting ? 'motion-safe:animate-spin' : ''}`} /></button> : null}
           <button
             aria-label="Close computer"
             className="zbd-window-action shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:hover:opacity-100"

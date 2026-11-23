@@ -44,6 +44,32 @@ const originalFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = originalFetch; });
 
 describe("the Bot runtime gateway", () => {
+  it('passes snapshot mutations only through Worker replacement', async () => {
+    const snapshots = [{ id: 'a'.repeat(32), bytes: 13, createdAt: 1, beforeRestore: false }];
+    const calls: unknown[] = [];
+    const provider: BotBoxProvider = {
+      ensure: async () => { throw new Error('Unexpected ensure'); },
+      restart: async input => {
+        calls.push(input.snapshot);
+        return { boxKey: `bot-${BOT_ID}`, sandboxId: 'replacement', desktopUrl: 'http://desktop.example/vnc.html', vncUrl: 'http://desktop.example/vnc.html', snapshotResult: { status: 'ok', snapshots } };
+      },
+      snapshots: async (_input, action) => { calls.push(action); return { status: 'ok', snapshots }; },
+      status: async () => ({ state: 'absent', binding: null }),
+      desktop: async () => ({ boxKey: '', sandboxId: null, desktopUrl: '', vncUrl: '' }),
+      release: async () => false,
+      readBinding: () => null,
+    };
+    const gateway = createBotRuntimeGatewayWithProvider(provider);
+    const identity = { agentId: AGENT_ID, botId: BOT_ID, projectId: PROJECT_ID, userId: 'user', workspaceId: 'workspace' };
+    const input = { ...identity, runtimeConfiguration, snapshot: { action: 'create' } };
+    await assert.rejects(gateway.ensure(input), { code: 'BOT_RUNTIME_ARGS_INVALID' });
+    const replacement = await gateway.restart!(input);
+    assert.equal(replacement.sandboxId, 'replacement');
+    assert.deepEqual(replacement.snapshotResult, { status: 'ok', snapshots });
+    assert.deepEqual(await gateway.snapshots!({ ...identity, snapshot: { action: 'list' } }), { status: 'ok', snapshots });
+    assert.deepEqual(calls, [{ action: 'create' }, { action: 'list' }]);
+  });
+
   it("gives a restart exclusive use of one Bot and releases it even after failure", async () => {
     const activity = new BotRuntimeActivity();
     const leave = activity.enter(AGENT_ID);
@@ -141,13 +167,16 @@ describe("the substrate Bot box provider", () => {
       else process.env.OPENLINK_SUBSTRATE_API_TOKEN = previousToken;
     });
     const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const snapshotResult = { status: 'ok', snapshots: [{ id: 'c'.repeat(32), bytes: 42, createdAt: 1, beforeRestore: false }] };
     globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
       calls.push({
-        url: String(input),
+        url,
         method: init?.method ?? "GET",
         body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
       });
       if (init?.method === "DELETE") return new Response(JSON.stringify({ ok: true, released: true }), { status: 200 });
+      if (url.endsWith('/snapshots')) return Response.json(snapshotResult);
       return new Response(JSON.stringify({
         ok: true,
         boxKey: `bot-${BOT_ID}`,
@@ -156,6 +185,7 @@ describe("the substrate Bot box provider", () => {
         workerHeaders: { Authorization: "Bearer worker-token" },
         desktopUrl: "http://desktop.example/vnc.html",
         vncUrl: "http://desktop.example/vnc.html",
+        ...(url.endsWith('/restart') ? { snapshotResult } : {}),
       }), { status: 200 });
     }) as typeof fetch;
 
@@ -173,6 +203,13 @@ describe("the substrate Bot box provider", () => {
     assert.equal(calls[0]!.url, `http://substrate.example/v1/substrate/bots/bot-${BOT_ID}/ensure`);
     assert.equal(store.read(AGENT_ID)?.workerUrl, "http://worker.example");
     assert.equal((await provider.status(AGENT_ID)).state, "running");
+    const scope = { agentId: AGENT_ID, botId: BOT_ID, projectId: PROJECT_ID, userId: 'user', workspaceId: 'workspace' };
+    assert.deepEqual((await provider.restart!({ ...scope, runtimeConfiguration, snapshot: { action: 'create' } })).snapshotResult, snapshotResult);
+    assert.equal(calls.at(-1)?.url.endsWith('/restart'), true);
+    assert.deepEqual((calls.at(-1)?.body as { snapshot?: unknown }).snapshot, { action: 'create' });
+    assert.deepEqual(await provider.snapshots!(scope, { action: 'list' }), snapshotResult);
+    assert.equal(calls.at(-1)?.url.endsWith('/snapshots'), true);
+    await assert.rejects(provider.snapshots!({ ...scope, userId: 'other' }, { action: 'list' }), { code: 'BOT_RUNTIME_BUSY' });
     assert.equal(await provider.release(AGENT_ID), true);
     assert.equal(calls.at(-1)?.method, "DELETE");
     assert.equal(store.read(AGENT_ID), null);

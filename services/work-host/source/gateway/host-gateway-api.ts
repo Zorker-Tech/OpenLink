@@ -875,6 +875,13 @@ export function createHostGatewayApi(
       }
       return runtime.restart(args);
     },
+    manageBotSnapshotMetadata: (args: any) => {
+      const runtime = ports.botRuntime;
+      if (!runtime?.snapshots) throw new BotSubstrateError('Bot snapshots are unavailable', 503, 'BOT_RUNTIME_UNAVAILABLE', true);
+      const agent = call(transcript, 'listAgentsSync')().find((item: any) => item.id === args?.agentId);
+      if (!agent || agent.isGroup) throw new BotSubstrateError('Bot runtime is unavailable', 404, 'BOT_NOT_FOUND', false);
+      return runtime.snapshots(args);
+    },
     getBotBoxStatus: (args: any) => {
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
       return ports.botRuntime.status(args);

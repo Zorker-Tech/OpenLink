@@ -162,6 +162,7 @@ const COMMAND_NAMES = [
   "listBoxMcpServers",
   "ensureBotBox",
   "restartBotBox",
+  "manageBotSnapshotMetadata",
   "getBotBoxStatus",
   "releaseBotBox",
   "respondBotExtensionUi",

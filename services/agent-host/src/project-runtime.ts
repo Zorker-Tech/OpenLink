@@ -11,6 +11,8 @@ import { pipeline } from 'node:stream/promises'
 import { ConnectionConfig, Sandbox } from '@alibaba-group/opensandbox'
 import { AgentHostError } from './errors.js'
 import { retryQemuForward } from './qemu-port-forward.js'
+import { BOT_PRIVATE_SNAPSHOT_SCRIPT, botSnapshotStore, type BotSnapshotAction } from './bot-private-snapshot.js'
+import { createSessionStorageLayout } from './storage.js'
 import { isProjectId, type ProjectVmDescriptor, type ProjectVmDiskMode, type ProjectVmManager, type ProjectVmMachineDriver, type ProjectVmCommandResult, type ProjectVmPortForward } from './project-vm.js'
 import type { ProjectRuntimeStatusUpdate, ProjectRuntimeStatusWriter } from './project-runtime-status.js'
 import { AGENT_TOOL_CLI } from './agent-tools.js'
@@ -1263,6 +1265,17 @@ export class ProjectRuntimeManager {
       if (this.preparedSessions.get(key) === task) this.preparedSessions.delete(key)
       throw error
     }
+  }
+
+  async manageBotSnapshots(projectId: string, userId: string, workspaceId: string, botKey: string, request: BotSnapshotAction): Promise<Record<string, unknown>> {
+    const runtime = await this.ensure(projectId, undefined, 'agent')
+    const run = this.machineDriver.runInMachineWithInput
+    if (runtime.backend !== 'qemu-kvm' || !run) return { status: 'unavailable' }
+    const { root } = createSessionStorageLayout(runtime.sessionStorageRoot, userId, workspaceId, botKey)
+    const result = await run.call(this.machineDriver, runtime.machineName, 'sudo', [
+      '-n', '/usr/bin/python3', '-', root, botSnapshotStore(projectId, userId, workspaceId, botKey), request.action, 'id' in request ? request.id : '',
+    ], Buffer.from(BOT_PRIVATE_SNAPSHOT_SCRIPT))
+    return JSON.parse(result.stdout) as Record<string, unknown>
   }
 
   private async prepareSessionStorageOnce(projectId: string, userId: string, workspaceId: string, sessionId: string): Promise<string> {

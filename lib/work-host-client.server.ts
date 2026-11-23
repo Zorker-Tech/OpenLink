@@ -1,4 +1,5 @@
 import 'server-only'
+import { parseBotSnapshotResult, type BotSnapshotMetadataAction, type BotSnapshotMutation, type BotSnapshotResult } from '../services/work-host/source/shared/bot-snapshots.ts'
 import type { BotAttachmentUpload } from '@/lib/bot-attachments'
 import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
@@ -534,6 +535,7 @@ export interface WorkHostBotBox {
   sandboxId: string | null
   desktopUrl: string
   vncUrl: string
+  snapshotResult?: BotSnapshotResult
 }
 
 export interface WorkHostBotBoxStatus {
@@ -556,6 +558,7 @@ export async function ensureBotBox(input: {
   userId: string
   workspaceId: string
   runtimeConfiguration: WorkHostRuntimeConfiguration
+  snapshot?: BotSnapshotMutation
 }, restart = false): Promise<WorkHostBotBox> {
   // A cold Project VM may have to boot before the Bot worker is ready. The
   // substrate ensure is bounded but deliberately longer than a warm chat
@@ -566,6 +569,12 @@ export async function ensureBotBox(input: {
     throw new WorkHostError('Work Host returned an incomplete Bot box', 502, command)
   }
   return result
+}
+
+export async function getBotSnapshotMetadata(input: {
+  agentId: string; botId: string; projectId: string; userId: string; workspaceId: string; snapshot: BotSnapshotMetadataAction
+}): Promise<BotSnapshotResult> {
+  return parseBotSnapshotResult(await request('manageBotSnapshotMetadata', input, { timeoutMs: 125_000 }))
 }
 
 export async function getBotBoxStatus(agentId: string): Promise<WorkHostBotBoxStatus> {

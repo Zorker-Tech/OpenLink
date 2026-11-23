@@ -1373,5 +1373,18 @@
   "重启此 Bot 的运行环境？": "Redémarrer l’environnement de ce Bot ?",
   "Bot 仍有任务在运行，请等任务结束后重试。": "Le Bot a encore des tâches actives. Réessayez après leur exécution.",
   "重启失败，请重试。": "Le redémarrage a échoué. Réessayez.",
-  "正在重启 Bot 运行环境…": "Redémarrage de l’environnement du Bot…"
+  "正在重启 Bot 运行环境…": "Redémarrage de l’environnement du Bot…",
+  "回滚到这个版本？系统会先保存当前数据，并重新连接 Bot。": "Restaurer cette version ? Les données actuelles seront sauvegardées et le Bot se reconnectera.",
+  "永久删除这个快照？": "Supprimer définitivement cet instantané ?",
+  "创建快照时，Bot 会暂时断开并重新连接。继续吗？": "Le Bot sera brièvement déconnecté puis reconnecté pour créer un instantané. Continuer ?",
+  "Bot 数据快照": "Instantanés des données du Bot",
+  "创建快照": "Créer un instantané",
+  "保存 Pi 会话、私有产物和 Bot 私有工作目录。": "Sauvegarde la session Pi, les fichiers privés et le dossier de travail privé du Bot.",
+  "回滚前自动保存": "Sauvegardé avant restauration",
+  "回滚": "Restaurer",
+  "删除快照": "Supprimer l’instantané",
+  "还没有快照": "Aucun instantané pour le moment",
+  "正在读取快照…": "Chargement des instantanés…",
+  "超出快照大小或数量限制。": "La taille ou le nombre maximal d’instantanés est dépassé.",
+  "暂时无法读取或更新快照。": "Impossible de lire ou de mettre à jour les instantanés."
 }

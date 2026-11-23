@@ -18,6 +18,7 @@ test('restarting a Bot replaces only its isolated Worker and reuses its durable 
   const created = new Map<string, number>()
   const cleaned: string[] = []
   const staleCleanups: string[] = []
+  const snapshots: Array<{ id: string; createdAt: number; bytes: number; beforeRestore: boolean }> = []
   let releaseCleanup!: () => void
   let beginCleanup!: () => void
   const cleanupStarted = new Promise<void>(resolve => { beginCleanup = resolve })
@@ -31,6 +32,15 @@ test('restarting a Bot replaces only its isolated Worker and reuses its durable 
     },
     ensureProjectGitRepository: async () => undefined,
     getGitPreviewSessionBinding: async () => null,
+    manageBotSnapshots: async (_project: string, owner: string, workspace: string, id: string, operation: { action: string }) => {
+      assert.deepEqual([owner, workspace, id], ['user', 'workspace', 'bot-first'])
+      if (operation.action === 'create') {
+        assert(cleaned.includes('bot-first-2'))
+        assert.equal(created.get(id), 2)
+        snapshots.push({ id: 'a'.repeat(32), createdAt: 1, bytes: 8, beforeRestore: false })
+      }
+      return { status: 'ok', snapshots: [...snapshots] }
+    },
   } as unknown as ProjectRuntimeManager
   const backend: PromptRuntimeBackend = {
     createSession: async (_user, _workspace, sessionId) => {
@@ -60,9 +70,9 @@ test('restarting a Bot replaces only its isolated Worker and reuses its durable 
   })
   const address = runtime.server.address() as AddressInfo
   const base = `http://127.0.0.1:${address.port}`
-  const post = (id: string, action: string, authorized = true) => fetch(`${base}/v1/substrate/bots/${id}/${action}`, {
+  const post = (id: string, action: string, authorized = true, snapshot?: { action: string }) => fetch(`${base}/v1/substrate/bots/${id}/${action}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...(authorized ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ userId: 'user', workspaceId: 'workspace', projectId,
+    body: JSON.stringify({ userId: 'user', workspaceId: 'workspace', projectId, snapshot,
       runtimeConfiguration: { providerId: 'test', modelId: 'model', apiKey: 'fixture', baseUrl: 'https://example.invalid/v1', revision: 'rev' } }),
     signal: AbortSignal.timeout(5_000),
   })
@@ -87,6 +97,13 @@ test('restarting a Bot replaces only its isolated Worker and reuses its durable 
   assert.deepEqual(cleaned, ['bot-first-1'])
   assert.deepEqual(staleCleanups, ['bot-first', 'bot-second', 'bot-first'])
   assert.equal(await readFile(durable, 'utf8'), 'retained')
+  assert.equal((await post('bot-first', 'ensure', true, { action: 'create' })).status, 400)
+  const checkpoint = await post('bot-first', 'restart', true, { action: 'create' })
+  assert.equal(checkpoint.status, 200)
+  const checkpointPayload = await checkpoint.json()
+  assert.equal(checkpointPayload.sandboxId, 'bot-first-3')
+  assert.deepEqual(checkpointPayload.snapshotResult, { status: 'ok', snapshots })
+  assert.deepEqual(await (await post('bot-first', 'snapshots', true, { action: 'list' })).json(), checkpointPayload.snapshotResult)
 })
 
 test('Codex plugin snapshot invalidation is authenticated and explicit', async (context) => {

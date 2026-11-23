@@ -12,6 +12,7 @@ import { BotConnectorStore } from './bot-connector-store.ts';
 import { AccountVault } from './account-vault.ts';
 import { BotWorkspaceSkills } from '../skills/bot-workspace-skills.ts';
 import { BotRuntimeActivity } from './bot-runtime-activity.ts';
+import { parseBotSnapshotAction, type BotSnapshotResult } from '../../shared/bot-snapshots.ts';
 import type { BotSubagents } from './bot-subagents.ts';
 import { dirname, join } from 'node:path';
 import { createSubstrateBotBoxProvider, type BotBoxProvider } from "./bot-box-provider.ts";
@@ -29,6 +30,7 @@ export interface BotRuntimeGateway {
   readonly activity?: BotRuntimeActivity;
   ensure(args: unknown): Promise<Record<string, unknown>>;
   restart?(args: unknown): Promise<Record<string, unknown>>;
+  snapshots?(args: unknown): Promise<BotSnapshotResult>;
   status(args: unknown): Promise<Record<string, unknown>>;
   release(args: unknown): Promise<Record<string, unknown>>;
   respondExtensionUi(args: unknown, groupMember?: boolean): Promise<Record<string, unknown>>;
@@ -83,18 +85,23 @@ export function createBotRuntimeGateway(store: BotRuntimeStore): BotRuntimeGatew
 
 export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): BotRuntimeGateway {
   const activity = new BotRuntimeActivity();
+  const identity = (body: Record<string, unknown>) => ({
+    agentId: textOf(body, 'agentId'), botId: textOf(body, 'botId'), projectId: textOf(body, 'projectId'),
+    userId: textOf(body, 'userId'), workspaceId: textOf(body, 'workspaceId'),
+  });
   const configure = async (args: unknown, restart: boolean) => {
     const body = recordOf(args, "Bot runtime configuration");
+    const snapshot = body.snapshot === undefined ? undefined : parseBotSnapshotAction(body.snapshot);
+    if (body.snapshot !== undefined && (!snapshot || !restart || (snapshot.action !== 'create' && snapshot.action !== 'restore'))) {
+      throw new BotSubstrateError('Bot snapshot operation is invalid', 400, 'BOT_RUNTIME_ARGS_INVALID', false);
+    }
     const input = {
-      agentId: textOf(body, "agentId"),
-      botId: textOf(body, "botId"),
-      projectId: textOf(body, "projectId"),
-      userId: textOf(body, "userId"),
-      workspaceId: textOf(body, "workspaceId"),
+      ...identity(body),
       runtimeConfiguration: runtimeConfigurationOf(body.runtimeConfiguration),
       ...(body.nativeSession === undefined ? {} : { nativeSession: body.nativeSession as { header: Record<string, unknown>; entries: ReadonlyArray<Record<string, unknown>> } }),
       agent: "pi" as const,
       accessMode: "restricted" as const,
+      ...(snapshot?.action === 'create' || snapshot?.action === 'restore' ? { snapshot } : {}),
     };
     const restartProvider = provider.restart;
     if (restart && !restartProvider) throw new BotSubstrateError('Bot restart is unavailable', 503, 'BOT_RUNTIME_UNAVAILABLE', true);
@@ -107,12 +114,23 @@ export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): B
       sandboxId: endpoint.sandboxId,
       desktopUrl: endpoint.desktopUrl,
       vncUrl: endpoint.vncUrl,
+      ...(endpoint.snapshotResult ? { snapshotResult: endpoint.snapshotResult } : {}),
     };
   };
   return {
     activity,
     ensure: args => configure(args, false),
     restart: args => configure(args, true),
+    async snapshots(args) {
+      const body = recordOf(args, 'Bot snapshot metadata');
+      const action = parseBotSnapshotAction(body.snapshot);
+      if (!action || (action.action !== 'list' && action.action !== 'delete')) {
+        throw new BotSubstrateError('Bot snapshot operation is invalid', 400, 'BOT_RUNTIME_ARGS_INVALID', false);
+      }
+      const input = identity(body);
+      const snapshots = provider.snapshots;
+      return snapshots ? activity.use(input.agentId, () => snapshots.call(provider, input, action)) : { status: 'unavailable' };
+    },
 
     async status(args: unknown) {
       const body = recordOf(args, "Bot runtime status");

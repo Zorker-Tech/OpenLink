@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { AgentHostError } from './errors.js'
+import type { BotSnapshotAction } from './bot-private-snapshot.js'
 import { PodmanProjectRuntimeServiceDriver, ProjectRuntimeManager, type ProjectDesktopControlResult, type ProjectGitPreviewSessionBinding, type ProjectGitVersion, type ProjectPreviewTarget, type ProjectRuntimeCloseOptions, type ProjectRuntimeDescriptor, type ProjectSupabaseManagementRequest, type ProjectSupabaseStudioProxyRequest, type ProjectSupabaseStudioProxyResponse } from './project-runtime.js'
 import type { ProjectRuntimeStatusWriter } from './project-runtime-status.js'
 import { ProjectVmManager } from './project-vm.js'
@@ -19,6 +20,7 @@ export interface ProjectRuntimeController {
   /** Unfreeze the Project desktop before serving a viewer or automation call. */
   resumeDesktop?(projectId: string): Promise<ProjectDesktopControlResult>
   fillBotChromeLogin?: ProjectRuntimeManager['fillBotChromeLogin']
+  manageBotSnapshots?: ProjectRuntimeManager['manageBotSnapshots']
   /** Report whether the Project desktop is running, frozen or absent. */
   desktopStatus?(projectId: string): Promise<ProjectDesktopControlResult>
   prepareSessionStorage(projectId: string, userId: string, workspaceId: string, sessionId: string): Promise<string>
@@ -292,6 +294,12 @@ export class ProjectRuntimeRouter implements ProjectRuntimeController {
     const manager = await this.manager(projectIdValue)
     return manager === this.local && manager.fillBotChromeLogin
       ? manager.fillBotChromeLogin(projectIdValue, login) : { outcome: 'unavailable' }
+  }
+
+  async manageBotSnapshots(projectIdValue: string, userId: string, workspaceId: string, botKey: string, action: BotSnapshotAction) {
+    const manager = await this.manager(projectIdValue)
+    return manager === this.local && manager.manageBotSnapshots
+      ? manager.manageBotSnapshots(projectIdValue, userId, workspaceId, botKey, action) : { status: 'unavailable' }
   }
 
   async desktopStatus(projectIdValue: string): Promise<ProjectDesktopControlResult> {

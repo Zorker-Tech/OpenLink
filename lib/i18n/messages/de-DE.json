@@ -1373,5 +1373,18 @@
   "重启此 Bot 的运行环境？": "Die Laufzeit dieses Bots neu starten?",
   "Bot 仍有任务在运行，请等任务结束后重试。": "Der Bot hat noch aktive Aufgaben. Versuche es nach deren Abschluss erneut.",
   "重启失败，请重试。": "Der Neustart ist fehlgeschlagen. Versuche es erneut.",
-  "正在重启 Bot 运行环境…": "Bot-Laufzeit wird neu gestartet…"
+  "正在重启 Bot 运行环境…": "Bot-Laufzeit wird neu gestartet…",
+  "回滚到这个版本？系统会先保存当前数据，并重新连接 Bot。": "Diese Version wiederherstellen? Die aktuellen Daten werden vorher gesichert und der Bot verbindet sich neu.",
+  "永久删除这个快照？": "Diesen Snapshot endgültig löschen?",
+  "创建快照时，Bot 会暂时断开并重新连接。继续吗？": "Der Bot wird für den Snapshot kurz getrennt und neu verbunden. Fortfahren?",
+  "Bot 数据快照": "Bot-Datensnapshots",
+  "创建快照": "Snapshot erstellen",
+  "保存 Pi 会话、私有产物和 Bot 私有工作目录。": "Speichert die Pi-Sitzung, private Artefakte und das private Arbeitsverzeichnis des Bots.",
+  "回滚前自动保存": "Vor der Wiederherstellung gesichert",
+  "回滚": "Wiederherstellen",
+  "删除快照": "Snapshot löschen",
+  "还没有快照": "Noch keine Snapshots",
+  "正在读取快照…": "Snapshots werden geladen…",
+  "超出快照大小或数量限制。": "Die maximale Größe oder Anzahl der Snapshots wurde überschritten.",
+  "暂时无法读取或更新快照。": "Snapshots konnten nicht gelesen oder aktualisiert werden."
 }

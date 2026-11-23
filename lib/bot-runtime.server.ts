@@ -3,9 +3,11 @@ import 'server-only'
 import { resolveAgentProviderRuntimeConfiguration } from '@/lib/ai-provider-configurations.server'
 import type { BotSummary } from '@/lib/bot-types'
 import type { BotAttachmentUpload } from '@/lib/bot-attachments'
+import type { BotSnapshotMetadataAction, BotSnapshotMutation, BotSnapshotResult } from '@/services/work-host/source/shared/bot-snapshots'
 import {
   acceptBotPrompt,
   ensureBotBox,
+  getBotSnapshotMetadata,
   releaseBotBox,
   respondBotExtensionUi,
   sendBotPromptStream,
@@ -74,7 +76,8 @@ export async function warmBotRuntime(
   userId: string,
   bot: BotSummary,
   restart = false,
-): Promise<{ ready: true; agent: 'pi'; desktopUrl: string }> {
+  snapshot?: BotSnapshotMutation,
+): Promise<{ ready: true; agent: 'pi'; desktopUrl: string; snapshotResult?: BotSnapshotResult }> {
   if (!bot.runtimeKey) {
     throw new BotRuntimeError('BOT_RUNTIME_NOT_READY', 'BOT_RUNTIME_NOT_READY', 409, false)
   }
@@ -106,8 +109,18 @@ export async function warmBotRuntime(
       userId,
       workspaceId: bot.workspaceId,
       runtimeConfiguration,
+      ...(snapshot ? { snapshot } : {}),
     }, restart)
-    return { ready: true, agent: 'pi', desktopUrl: box.desktopUrl }
+    return { ready: true, agent: 'pi', desktopUrl: box.desktopUrl, ...(box.snapshotResult ? { snapshotResult: box.snapshotResult } : {}) }
+  } catch (error) {
+    throw workHostRuntimeError(error)
+  }
+}
+
+export async function manageBotSnapshotMetadata(bot: BotSummary, userId: string, snapshot: BotSnapshotMetadataAction) {
+  if (!bot.projectId) return { status: 'unavailable' as const }
+  try {
+    return await getBotSnapshotMetadata({ agentId: bot.workAgentId, botId: bot.id, projectId: bot.projectId, userId, workspaceId: bot.workspaceId, snapshot })
   } catch (error) {
     throw workHostRuntimeError(error)
   }

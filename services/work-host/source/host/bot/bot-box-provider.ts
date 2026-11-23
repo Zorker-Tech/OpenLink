@@ -8,12 +8,15 @@
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import { BotRuntimeStore } from "./bot-runtime-store.ts";
+import type { BotSnapshotMetadataAction, BotSnapshotResult } from '../../shared/bot-snapshots.ts';
 import {
   BotSubstrateError,
   ensureBotSubstrate,
   getBotSubstrateDesktop,
+  manageBotSubstrateSnapshots,
   releaseBotSubstrate,
   type BotSubstrateEnsureInput,
+  type BotSubstrateIdentity,
   type BotSubstratePayload,
   type BotSubstrateRuntimeConfiguration,
 } from "./substrate-client.ts";
@@ -23,6 +26,7 @@ export interface BotBoxEndpoint {
   readonly sandboxId: string | null;
   readonly desktopUrl: string;
   readonly vncUrl: string;
+  readonly snapshotResult?: BotSnapshotResult;
 }
 
 export interface BotBoxStatus {
@@ -33,6 +37,7 @@ export interface BotBoxStatus {
 export interface BotBoxProvider {
   ensure(input: BotSubstrateEnsureInput & { readonly agentId: string }): Promise<BotBoxEndpoint>;
   restart?(input: BotSubstrateEnsureInput & { readonly agentId: string }): Promise<BotBoxEndpoint>;
+  snapshots?(input: BotSubstrateIdentity & { readonly agentId: string }, action: BotSnapshotMetadataAction): Promise<BotSnapshotResult>;
   status(agentId: string): Promise<BotBoxStatus>;
   desktop(input: BotSubstrateEnsureInput & { readonly agentId: string }): Promise<BotBoxEndpoint>;
   release(agentId: string): Promise<boolean>;
@@ -74,6 +79,13 @@ function endpointOf(binding: BotRuntimeBinding): BotBoxEndpoint {
 }
 
 export function createSubstrateBotBoxProvider(store: BotRuntimeStore): BotBoxProvider {
+  const assertIdentity = (input: BotSubstrateIdentity & { agentId: string }) => {
+    const existing = store.read(input.agentId);
+    if (existing && (existing.botId !== input.botId || existing.projectId !== input.projectId ||
+        existing.userId !== input.userId || existing.workspaceId !== input.workspaceId)) {
+      throw new BotSubstrateError('The Bot runtime identity has changed', 409, 'BOT_RUNTIME_BUSY', true);
+    }
+  };
   return {
     async ensure(input) {
       const payload = await ensureBotSubstrate(input);
@@ -83,15 +95,17 @@ export function createSubstrateBotBoxProvider(store: BotRuntimeStore): BotBoxPro
     },
 
     async restart(input) {
-      const existing = store.read(input.agentId);
-      if (existing && (existing.botId !== input.botId || existing.projectId !== input.projectId ||
-          existing.userId !== input.userId || existing.workspaceId !== input.workspaceId)) {
-        throw new BotSubstrateError('The Bot runtime identity has changed', 409, 'BOT_RUNTIME_BUSY', true);
-      }
+      assertIdentity(input);
       const payload = await ensureBotSubstrate(input, true);
       const binding = bindingFrom(input.agentId, input, payload);
       store.write(binding);
-      return endpointOf(binding);
+      return { ...endpointOf(binding), ...(input.snapshot ? { snapshotResult: payload.snapshotResult ?? { status: 'unavailable' } } : {}) };
+    },
+
+    async snapshots(input, action) {
+      assertIdentity(input);
+      const { botId, projectId, userId, workspaceId } = input;
+      return manageBotSubstrateSnapshots({ botId, projectId, userId, workspaceId }, action);
     },
 
     async status(agentId) {

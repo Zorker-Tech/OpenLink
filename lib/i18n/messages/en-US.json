@@ -1543,5 +1543,18 @@
   "重启此 Bot 的运行环境？": "Restart this Bot’s runtime?",
   "Bot 仍有任务在运行，请等任务结束后重试。": "The Bot still has active tasks. Try again when they finish.",
   "重启失败，请重试。": "The runtime could not restart. Try again.",
-  "正在重启 Bot 运行环境…": "Restarting Bot runtime…"
+  "正在重启 Bot 运行环境…": "Restarting Bot runtime…",
+  "回滚到这个版本？系统会先保存当前数据，并重新连接 Bot。": "Restore this version? The current data will be saved and the Bot will reconnect.",
+  "永久删除这个快照？": "Permanently delete this snapshot?",
+  "创建快照时，Bot 会暂时断开并重新连接。继续吗？": "The Bot will briefly disconnect and reconnect while a snapshot is created. Continue?",
+  "Bot 数据快照": "Bot data snapshots",
+  "创建快照": "Create snapshot",
+  "保存 Pi 会话、私有产物和 Bot 私有工作目录。": "Save the Pi session, private artifacts, and the Bot’s private working directory.",
+  "回滚前自动保存": "Saved before restore",
+  "回滚": "Restore",
+  "删除快照": "Delete snapshot",
+  "还没有快照": "No snapshots yet",
+  "正在读取快照…": "Loading snapshots…",
+  "超出快照大小或数量限制。": "The snapshot size or count limit was exceeded.",
+  "暂时无法读取或更新快照。": "Could not read or update snapshots."
 }

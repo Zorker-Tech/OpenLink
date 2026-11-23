@@ -16,6 +16,7 @@ import { CodeServerGateway } from './code-server-gateway.js'
 import { approveSupabaseMcpConfirmation, handleSupabaseMcpRequest, listPendingSupabaseMcpConfirmations } from './supabase-mcp.js'
 import { handleProjectMemoryMcpRequest, type CivilizationMemoryServiceConfig, type ProjectAgentMode } from './project-memory-mcp.js'
 import { isPreviewTargetId } from './preview-target-id.js'
+import { parseBotSnapshotAction } from './bot-private-snapshot.js'
 
 export interface PromptRuntimeSession {
   /** The durable workload identity, when the backend exposes one. */
@@ -1129,7 +1130,7 @@ export async function startPromptHttpServer(
     }
   }
 
-  async function createEntry(request: PreparedSessionRequest, restart = false): Promise<{ entry: SessionEntry; created: boolean }> {
+  async function createEntry(request: PreparedSessionRequest, restart = false, beforeStart?: () => Promise<void>): Promise<{ entry: SessionEntry; created: boolean }> {
     return withSessionCreationLock(request.baseKey, async () => {
       if (restart && (await readUserPause(request) || activePromptControllers.has(request.baseKey))) {
         throw new AgentHostError('SESSION_BUSY', 'The Bot runtime is active or paused', { retryable: true })
@@ -1214,6 +1215,7 @@ export async function startPromptHttpServer(
         // No compatible durable lease was recoverable. Reclaim only this
         // exact stale workload before materialising its replacement.
         await backend.cleanupSession?.(request.userId, request.workspaceId, request.sessionId, request.projectId, request.projectRuntime)
+        if (beforeStart) await beforeStart()
         const entry: SessionEntry = {
           runtime: await backend.createSession(
             request.userId,
@@ -1784,7 +1786,7 @@ export async function startPromptHttpServer(
     nativeSession?: AgentNativeSessionSnapshot
     agent?: 'pi' | 'codex'
     accessMode?: 'restricted' | 'ask' | 'open'
-  }, restart = false): Promise<{ entry: SessionEntry; created: boolean }> {
+  }, restart = false, beforeStart?: () => Promise<void>): Promise<{ entry: SessionEntry; created: boolean }> {
     const prepared = await prepareSessionRequest({
       userId: input.userId,
       workspaceId: input.workspaceId,
@@ -1798,7 +1800,7 @@ export async function startPromptHttpServer(
     if (restart && (prepared.projectRuntime?.backend !== 'qemu-kvm' || !prepared.projectRuntime.desktopEndpoint)) {
       throw new AgentHostError('BACKEND_NOT_CONFIGURED', 'Bot restart requires an isolated Project desktop workload')
     }
-    const result = await createEntry(prepared, restart)
+    const result = await createEntry(prepared, restart, beforeStart)
     result.entry.persistent = true
     if (result.entry.userPaused) throw new AgentHostError('SESSION_BUSY', 'Bot sandbox is paused by its owner', { retryable: true })
     if (result.entry.paused) {
@@ -1874,8 +1876,24 @@ export async function startPromptHttpServer(
     restart = false,
   ): Promise<void> {
     if (!isBotSubstrateKey(botKey)) throw new AgentHostError('INVALID_BODY', 'Bot substrate key is invalid')
-    const body = parseBotSubstrateBody(await readJson(request))
-    const { entry, created } = await ensureBotSubstrateEntry({ botKey, ...body }, restart)
+    const raw = await readJson(request) as Record<string, unknown>
+    const body = parseBotSubstrateBody(raw)
+    const snapshot = raw.snapshot === undefined ? undefined : parseBotSnapshotAction(raw.snapshot)
+    if (raw.snapshot !== undefined && (!snapshot || !restart || (snapshot.action !== 'create' && snapshot.action !== 'restore'))) {
+      throw new AgentHostError('INVALID_BODY', 'Bot snapshot operation is invalid')
+    }
+    const manager = config.projectRuntimeManager
+    if (snapshot && (!manager?.manageBotSnapshots || !backend.cleanupSession)) {
+      throw new AgentHostError('BACKEND_NOT_CONFIGURED', 'Bot snapshots are unavailable')
+    }
+    let snapshotResult: Record<string, unknown> | undefined
+    const { entry, created } = await ensureBotSubstrateEntry({ botKey, ...body }, restart, snapshot ? async () => {
+      try {
+        snapshotResult = await manager!.manageBotSnapshots!(body.projectId, body.userId, body.workspaceId, botKey, snapshot)
+      } catch {
+        snapshotResult = { status: 'unavailable' }
+      }
+    } : undefined)
     json(response, 200, {
       ...(await botSubstratePayload(entry, {
         ownerId: body.userId,
@@ -1884,7 +1902,24 @@ export async function startPromptHttpServer(
         botKey,
       })),
       created,
+      ...(snapshotResult ? { snapshotResult } : {}),
     })
+  }
+
+  async function handleBotSnapshotMetadata(request: IncomingMessage, response: import('node:http').ServerResponse, botKey: string) {
+    if (!isBotSubstrateKey(botKey)) throw new AgentHostError('INVALID_BODY', 'Bot substrate key is invalid')
+    const raw = await readJson(request) as Record<string, unknown>
+    const userId = safeIdentity(raw?.userId, 'userId')
+    const workspaceId = safeIdentity(raw?.workspaceId, 'workspaceId')
+    const projectId = raw?.projectId
+    const snapshot = parseBotSnapshotAction(raw?.snapshot)
+    if (typeof projectId !== 'string' || !isProjectId(projectId) || !snapshot || (snapshot.action !== 'list' && snapshot.action !== 'delete')) {
+      throw new AgentHostError('INVALID_BODY', 'Bot snapshot operation is invalid')
+    }
+    const manager = config.projectRuntimeManager
+    if (!manager?.manageBotSnapshots) throw new AgentHostError('BACKEND_NOT_CONFIGURED', 'Bot snapshots are unavailable')
+    const result = await withSessionCreationLock(`${userId}:${workspaceId}:${botKey}`, () => manager.manageBotSnapshots!(projectId, userId, workspaceId, botKey, snapshot))
+    json(response, 200, result)
   }
 
   async function handleBotSubstrateDesktop(
@@ -2291,7 +2326,7 @@ export async function startPromptHttpServer(
       // The Bot substrate is a shared execution capability, not the Code
       // control plane. It has its own least-privilege token and never creates
       // or addresses a Code chat session.
-      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|restart|desktop|fill-login))?$/.exec(url.pathname)
+      const botSubstrateMatch = /^\/v1\/substrate\/bots\/([^/]+)(?:\/(ensure|restart|desktop|fill-login|snapshots))?$/.exec(url.pathname)
       if (botSubstrateMatch) {
         const substrateToken = config.substrateApiToken ?? config.apiToken
         if (!authorized(request, substrateToken)) throw new AgentHostError('AUTH_DENIED', 'Agent Host authorization is invalid')
@@ -2299,6 +2334,10 @@ export async function startPromptHttpServer(
         const action = botSubstrateMatch[2]
         if (request.method === 'POST' && (action === 'ensure' || action === 'restart')) {
           await handleBotSubstrateEnsure(request, response, botKey, action === 'restart')
+          return
+        }
+        if (request.method === 'POST' && action === 'snapshots') {
+          await handleBotSnapshotMetadata(request, response, botKey)
           return
         }
         if (request.method === 'POST' && action === 'desktop') {

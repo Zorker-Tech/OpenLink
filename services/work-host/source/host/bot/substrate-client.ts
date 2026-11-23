@@ -8,6 +8,7 @@
  * stream or idle policy.
  */
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
+import { parseBotSnapshotResult, type BotSnapshotMetadataAction, type BotSnapshotMutation, type BotSnapshotResult } from '../../shared/bot-snapshots.ts';
 
 const DEFAULT_ENSURE_TIMEOUT_MS = 900_000;
 const DEFAULT_DESKTOP_TIMEOUT_MS = 120_000;
@@ -22,15 +23,19 @@ export interface BotSubstrateRuntimeConfiguration {
   readonly revision: string;
 }
 
-export interface BotSubstrateEnsureInput {
+export interface BotSubstrateIdentity {
   readonly botId: string;
   readonly projectId: string;
   readonly userId: string;
   readonly workspaceId: string;
+}
+
+export interface BotSubstrateEnsureInput extends BotSubstrateIdentity {
   readonly runtimeConfiguration: BotSubstrateRuntimeConfiguration;
   readonly nativeSession?: { readonly header: Record<string, unknown>; readonly entries: ReadonlyArray<Record<string, unknown>> };
   readonly agent?: "pi" | "codex";
   readonly accessMode?: "restricted" | "ask" | "open";
+  readonly snapshot?: BotSnapshotMutation;
 }
 
 export interface BotSubstratePayload {
@@ -40,6 +45,7 @@ export interface BotSubstratePayload {
   readonly workerHeaders: Readonly<Record<string, string>>;
   readonly desktopUrl: string;
   readonly vncUrl: string;
+  readonly snapshotResult?: BotSnapshotResult;
 }
 
 export interface BotSubstrateConfig {
@@ -106,7 +112,8 @@ function payloadOf(value: unknown): BotSubstratePayload {
   if (!boxKey || !desktopUrl || !vncUrl) {
     throw new BotSubstrateError("Bot substrate returned an incomplete payload", 502, "BOT_SUBSTRATE_INVALID", true);
   }
-  return { boxKey, sandboxId, workerUrl, workerHeaders, desktopUrl, vncUrl };
+  return { boxKey, sandboxId, workerUrl, workerHeaders, desktopUrl, vncUrl,
+    ...(body.snapshotResult === undefined ? {} : { snapshotResult: parseBotSnapshotResult(body.snapshotResult) }) };
 }
 
 async function request(
@@ -182,10 +189,18 @@ export async function ensureBotSubstrate(input: BotSubstrateEnsureInput, restart
       ...(input.nativeSession === undefined ? {} : { nativeSession: input.nativeSession }),
       ...(input.agent === undefined ? {} : { agent: input.agent }),
       ...(input.accessMode === undefined ? {} : { accessMode: input.accessMode }),
+      ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
     },
     timeoutMs: DEFAULT_ENSURE_TIMEOUT_MS,
     ...(restart ? { redirect: 'error' as const } : {}),
   }, restart ? 1 : 2);
+}
+
+export async function manageBotSubstrateSnapshots(input: BotSubstrateIdentity, snapshot: BotSnapshotMetadataAction): Promise<BotSnapshotResult> {
+  const boxKey = botBoxKey(input.botId);
+  return parseBotSnapshotResult(await request(`/v1/substrate/bots/${encodeURIComponent(boxKey)}/snapshots`, {
+    method: 'POST', body: { ...input, snapshot }, timeoutMs: 120_000, redirect: 'error',
+  }, 1));
 }
 
 export async function getBotSubstrateDesktop(input: BotSubstrateEnsureInput): Promise<BotSubstratePayload> {
