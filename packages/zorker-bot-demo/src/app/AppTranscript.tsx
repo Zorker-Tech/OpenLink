@@ -61,6 +61,7 @@ export type AppTranscriptProps = {
   onOpenComputer: () => void
   onTakeOver: () => void
   onFinishComputer: () => void
+  onSummarizeMeeting?: (meetingId: string) => Promise<void>
   onSuggestion: (suggestion: string) => void
   onReact?: (entry: Extract<TranscriptEntry, { kind: 'agent-message' | 'user-message' }>, emoji: string) => void
   getReplyAction?: (entry: Extract<TranscriptEntry, { kind: 'agent-message' | 'user-message' }>) => (() => void) | undefined
@@ -92,6 +93,7 @@ export function AppTranscript({
   onOpenComputer,
   onTakeOver,
   onFinishComputer,
+  onSummarizeMeeting,
   onSuggestion,
   onReact,
   getReplyAction,
@@ -122,7 +124,7 @@ export function AppTranscript({
   const renderEntry = (entry: TranscriptEntry, groupPosition: MessageBubbleProps['groupPosition']) => {
     switch (entry.kind) {
       case 'system':
-        return <SystemEntry assetBase={assetBase} entry={entry} locale={locale} />
+        return <SystemEntry assetBase={assetBase} entry={entry} locale={locale} onSummarizeMeeting={onSummarizeMeeting} />
       case 'computer':
         return <ComputerCard assetBase={assetBase} entry={entry} onFinish={onFinishComputer} onOpen={onOpenComputer} onTakeOver={onTakeOver} screen={screen} status={cardStatus} />
       case 'activity':
@@ -138,6 +140,7 @@ export function AppTranscript({
             <MessageBubble
               assetBase={assetBase}
               attachmentUrl={entry.attachment ? getAttachmentUrl?.(entry) : undefined}
+              locale={locale}
               entry={entry}
               groupPosition={groupPosition}
               onReact={onReact}

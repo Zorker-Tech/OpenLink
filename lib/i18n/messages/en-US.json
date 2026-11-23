@@ -1401,5 +1401,22 @@
   "解除静音": "Unmute",
   "静音": "Mute",
   "挂断": "Hang up",
-  "开始通话": "Start call"
+  "开始通话": "Start call",
+  "会议录音": "Meeting recording",
+  "请通过支持音频共享的浏览器使用 HTTPS 或 localhost。": "Use a browser with audio sharing over HTTPS or localhost.",
+  "录音已中断。": "The recording was interrupted.",
+  "请在共享时选择包含音频的会议标签页或窗口。": "Share a meeting tab or window with audio enabled.",
+  "无法开始会议录音。": "Could not start recording the meeting.",
+  "会议录音第 {part} 段": "Meeting recording part {part}",
+  "保存未完成。重试会继续保存剩余录音。": "Save did not finish. Retry to save the remaining parts.",
+  "请先取得参会者同意。选择共享会议音频并启用麦克风，保存时才会上传音频进行转写。": "Get participant consent before recording. Share meeting audio and enable the microphone. Audio is uploaded for transcription when you save.",
+  "正在录制会议音频…": "Recording meeting audio…",
+  "正在等待音频共享权限…": "Waiting for audio sharing permissions…",
+  "正在保存录音 {saved}/{total}…": "Saving recording {saved}/{total}…",
+  "会议名称": "Meeting name",
+  "试听分段": "Preview segment",
+  "试听会议录音": "Preview meeting audio",
+  "共享音频并录制": "Share audio and record",
+  "关闭（保留已上传分段）": "Close and keep uploaded segments",
+  "保存会议": "Save meeting"
 }

@@ -2599,6 +2599,32 @@
   margin-bottom: 6px;
 }
 
+.zbd-meeting-transcript {
+  max-width: 45ch;
+  margin-block: 6px;
+  font-size: 0.875em;
+}
+
+.zbd-meeting-transcript summary {
+  cursor: pointer;
+}
+
+.zbd-meeting-transcript p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.zbd-meeting-summary {
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: inherit;
+}
+
+.zbd-meeting-summary:disabled {
+  opacity: 0.65;
+}
+
 .zbd-attachment-card {
   display: flex;
   min-width: 0;

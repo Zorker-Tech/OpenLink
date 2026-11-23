@@ -35,6 +35,22 @@ test('restores only the duration and outcome of a completed voice call', () => {
   assert.deepEqual(normalizeWorkHostEntry(toWorkHostEntry(entry)), entry)
 })
 
+test('projects meeting audio, transcript text and the saved recap', () => {
+  const meetingId = '71ca34aa-e7ea-460d-9dbe-98097bf6fea5'
+  const part = normalizeWorkHostEntry({
+    kind: 'user-attachment', id: 'meeting-part', timestampMs: 10, file_name: 'part.weba',
+    meeting: { id: meetingId, speech: { status: 'transcribed', text: 'Check the schedule.' } },
+  })
+  assert.equal(part.attachment.audio, true)
+  assert.equal(part.attachment.meetingSpeech, 'Check the schedule.')
+  const recap = normalizeWorkHostEntry({
+    kind: 'event', id: 'meeting-' + meetingId, timestampMs: 100,
+    event: { type: 'bot-meeting', title: 'Review', durationMs: 15_000, total: 1 },
+  })
+  assert.deepEqual(recap.event, { type: 'meeting', meetingId, title: 'Review', durationMs: 15_000, total: 1 })
+  assert.deepEqual(normalizeWorkHostEntry(toWorkHostEntry(recap)), recap)
+})
+
 test('voice attachments project into the timeline and support byte ranges', () => {
   const record = normalizeWorkHostEntry({ id: 'voice-note', kind: 'user-attachment', file_name: 'voice.weba', timestampMs: 10 })
   assert.deepEqual(record.attachment, { name: 'voice.weba', kind: 'media', audio: true })

@@ -37,6 +37,7 @@ export type TranscriptAttachment = {
     name: string;
     kind: 'media' | 'file';
     audio?: true;
+    meetingSpeech?: string | null;
     batchId?: string;
 };
 export type AgentMessageEntry = {
@@ -90,6 +91,12 @@ export type SystemEntryData = {
         type: 'voice-call';
         durationMs: number;
         reason: 'hangup' | 'connection-lost' | 'timeout';
+    } | {
+        type: 'meeting';
+        meetingId: string;
+        title: string;
+        durationMs: number;
+        total: number;
     };
     timestampMs: number;
 };

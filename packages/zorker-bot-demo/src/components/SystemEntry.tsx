@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { TranscriptEntry } from '../types'
 import { ClockIcon } from './icons'
 import { SystemAgentPill } from './SystemAgentPill'
@@ -6,9 +7,30 @@ export type SystemEntryProps = {
   entry: Extract<TranscriptEntry, { kind: 'system' }>
   assetBase: string
   locale?: string | undefined
+  onSummarizeMeeting?: ((meetingId: string) => Promise<void>) | undefined
 }
 
-export function SystemEntry({ entry, assetBase, locale }: SystemEntryProps) {
+export function SystemEntry({ entry, assetBase, locale, onSummarizeMeeting }: SystemEntryProps) {
+  const [summary, setSummary] = useState<'idle' | 'waiting' | 'queued' | 'failed'>('idle')
+  if (entry.event.type === 'meeting') {
+    const { title, meetingId, durationMs, total } = entry.event
+    const seconds = Math.floor(durationMs / 1_000)
+    const duration = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
+    const chinese = locale?.startsWith('zh')
+    return <div className="zbd-system-line">
+      <span>{title}</span>
+      <span className="zbd-system-inline">{total}{chinese ? ' 段' : total === 1 ? ' part' : ' parts'} · {duration}</span>
+      {onSummarizeMeeting ? <button type="button" className="zbd-meeting-summary" disabled={summary === 'waiting' || summary === 'queued'} onClick={() => {
+        setSummary('waiting')
+        void onSummarizeMeeting(meetingId).then(() => setSummary('queued'), () => setSummary('failed'))
+      }}>
+        {summary === 'waiting' ? (chinese ? '正在请求…' : 'Requesting…') :
+          summary === 'queued' ? (chinese ? '纪要已排队' : 'Summary queued') :
+            summary === 'failed' ? (chinese ? '重试生成纪要' : 'Retry summary') :
+              chinese ? '生成纪要' : 'Summarize meeting'}
+      </button> : null}
+    </div>
+  }
   if (entry.event.type === 'voice-call') {
     const elapsed = Math.floor(entry.event.durationMs / 1000)
     const duration = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0')

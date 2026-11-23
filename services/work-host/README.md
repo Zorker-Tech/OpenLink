@@ -128,6 +128,15 @@ HTTPS or localhost. The provider receives the selected Bot's name, description,
 recent visible dialogue and the call audio. OpenLink records the call duration
 and ending state in the conversation.
 
+### Meeting recordings
+
+Open Meeting recording in a direct Bot conversation on HTTPS or localhost.
+Share the meeting tab or window with audio enabled and permit microphone access.
+The browser records a mixed audio track in playable segments. Saving sends the
+segments to Work Host and uses the configured audio transcription service when
+available. You can play recordings, read available transcriptions and request a
+Bot summary from the meeting recap in the conversation.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted

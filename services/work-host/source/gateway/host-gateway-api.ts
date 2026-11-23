@@ -12,6 +12,7 @@ import {
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
 import { createBotVoiceCalls } from "../host/bot/bot-voice-calls.ts";
+import { createBotMeetings } from "../host/bot/bot-meetings.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
 import { readSlateGroupConfig } from "../host/groups/group-store.ts";
@@ -92,6 +93,10 @@ export function createHostGatewayApi(
     recent: agentId => call(transcript, "getAgentTranscriptTail")(agentId, { limit: 32 })?.entries,
     append: (agentId, entries) => call(transcript, "appendAgentTranscriptEntries")(agentId, entries),
   }, process.env, clock);
+  const meeting = createBotMeetings({
+    read: agentId => call(transcript, "getAgentTranscript")(agentId),
+    append: (agentId, entries) => call(transcript, "appendAgentTranscriptEntries")(agentId, entries),
+  }, clock);
   const mintsByNonce = new Map<string, Promise<any>>();
 
   const noteActivity = (reason: "user_action" | "app_open") => {
@@ -183,6 +188,7 @@ export function createHostGatewayApi(
 
   return {
     botVoiceCall: voiceCall,
+    botMeeting: meeting,
     getTranscript: () => call(transcript, "ensureLoaded")(),
     getAgentTranscript: async (args: any) => {
       const entries = await call(transcript, "getAgentTranscript")(args.id);

@@ -30,6 +30,7 @@ export type MessageBubbleProps = {
   renderContent?: (content: string) => ReactNode
   renderUserContent?: (content: string) => ReactNode
   attachmentUrl?: string | undefined
+  locale?: string | undefined
   /** Where this message sits in a consecutive run by the same author. */
   groupPosition?: 'single' | 'start' | 'middle' | 'end'
   /** Toggle a reaction on this message. Omit to keep the transcript read-only. */
@@ -126,6 +127,7 @@ export function MessageBubble({
   renderContent,
   renderUserContent,
   attachmentUrl,
+  locale,
   groupPosition = 'single',
   onReact,
   onReply,
@@ -184,6 +186,12 @@ export function MessageBubble({
         <>
           {attachmentUrl && attachment.audio && (
             <audio className="zbd-audio-message" src={`${attachmentUrl}?preview=1`} aria-label={attachment.name} preload="none" controls />
+          )}
+          {attachment.meetingSpeech !== undefined && (
+            <details className="zbd-meeting-transcript">
+              <summary>{locale?.startsWith('zh') ? '会议转写' : 'Meeting transcript'}</summary>
+              <p>{attachment.meetingSpeech ?? (locale?.startsWith('zh') ? '本段暂无转写。' : 'Transcription is unavailable for this part.')}</p>
+            </details>
           )}
           {attachmentUrl && attachment.kind === 'media' && /\.(?:png|jpeg|jpg|gif|webp)$/i.test(attachment.name) && (
             <img src={`${attachmentUrl}?preview=1`} alt={attachment.name} loading="lazy" className="mb-2 max-h-52 max-w-full rounded-lg object-contain" onError={event => { event.currentTarget.hidden = true }} />

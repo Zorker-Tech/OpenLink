@@ -40,6 +40,7 @@ export type AppTranscriptProps = {
     onOpenComputer: () => void;
     onTakeOver: () => void;
     onFinishComputer: () => void;
+    onSummarizeMeeting?: (meetingId: string) => Promise<void>;
     onSuggestion: (suggestion: string) => void;
     onReact?: (entry: Extract<TranscriptEntry, {
         kind: 'agent-message' | 'user-message';
@@ -48,5 +49,5 @@ export type AppTranscriptProps = {
         kind: 'agent-message' | 'user-message';
     }>) => (() => void) | undefined;
 };
-export declare function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }: AppTranscriptProps): import("react").JSX.Element;
+export declare function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSummarizeMeeting, onSuggestion, onReact, getReplyAction, }: AppTranscriptProps): import("react").JSX.Element;
 //# sourceMappingURL=AppTranscript.d.ts.map

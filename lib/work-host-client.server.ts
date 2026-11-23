@@ -471,6 +471,10 @@ export function botVoiceCall(input: Record<string, unknown>) {
   return request<{ status: string; answer?: string }>('botVoiceCall', input, { timeoutMs: 40_000 })
 }
 
+export function botMeeting(input: Record<string, unknown>) {
+  return request<{ status: string }>('botMeeting', input, { timeoutMs: 35_000 })
+}
+
 export async function replaceBotAgentTranscriptEntries(
   agentId: string,
   entries: readonly Record<string, unknown>[],

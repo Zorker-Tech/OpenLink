@@ -287,6 +287,8 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
               speechReceipts.set(event.id, result);
             } else if (parameters.kind === 'vault-fill' && !direct) {
               result = { outcome: 'unavailable' };
+            } else if (parameters.kind === 'meeting-read' && !direct) {
+              result = { status: 'unavailable' };
             } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
           }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });

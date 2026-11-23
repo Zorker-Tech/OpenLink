@@ -65,6 +65,14 @@ export function storeBotAttachment(agentId: string, value: unknown) {
   return storeDecodedBotAttachment(agentId, decodeBotAttachment(value))
 }
 
+export async function storeBotMeetingAudio(agentId: string, value: unknown) {
+  const file = decodeBotAttachment(value)
+  const mediaType = audioMime(extname(file.name).toLowerCase(), file.data)
+  if (!mediaType) throw new Error('Invalid meeting audio')
+  const stored = await storeDecodedBotAttachment(agentId, file)
+  return { ...stored, mediaType, data: file.data }
+}
+
 export function storeBotSpeechAttachment(agentId: string, data: Buffer) {
   if (data.byteLength > BOT_ATTACHMENT_MAX_BYTES || audioMime('.mp3', data) !== 'audio/mpeg') throw new Error('Invalid Bot speech audio')
   return storeDecodedBotAttachment(agentId, { name: 'AI voice message.mp3', data })

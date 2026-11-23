@@ -24,7 +24,7 @@ const EMPTY_SUGGESTIONS = [
     'Triage my inbox and flag what needs me',
     'Prep me for tomorrow’s meetings',
 ];
-export function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }) {
+export function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSummarizeMeeting, onSuggestion, onReact, getReplyAction, }) {
     const agent = sessionToAgent(session, displayName);
     const timeZone = useSyncExternalStore(subscribeToTimeZone, browserTimeZone, serverTimeZone);
     const day = useMemo(() => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }), [timeZone]);
@@ -40,7 +40,7 @@ export function AppTranscript({ entries, pending, status, screen, cardStatus, as
     const renderEntry = (entry, groupPosition) => {
         switch (entry.kind) {
             case 'system':
-                return _jsx(SystemEntry, { assetBase: assetBase, entry: entry, locale: locale });
+                return _jsx(SystemEntry, { assetBase: assetBase, entry: entry, locale: locale, onSummarizeMeeting: onSummarizeMeeting });
             case 'computer':
                 return _jsx(ComputerCard, { assetBase: assetBase, entry: entry, onFinish: onFinishComputer, onOpen: onOpenComputer, onTakeOver: onTakeOver, screen: screen, status: cardStatus });
             case 'activity':
@@ -50,7 +50,7 @@ export function AppTranscript({ entries, pending, status, screen, cardStatus, as
             case 'agent-message':
             case 'user-message': {
                 const author = session.isGroup && entry.kind === 'agent-message' ? entry.author : undefined;
-                const message = (_jsxs(_Fragment, { children: [entry.replyTo && renderReplyReference ? _jsx("div", { className: "zbd-app-message-reference", "data-side": entry.kind === 'user-message' ? 'user' : 'agent', children: renderReplyReference(entry) }) : null, _jsx(MessageBubble, { assetBase: assetBase, attachmentUrl: entry.attachment ? getAttachmentUrl?.(entry) : undefined, entry: entry, groupPosition: groupPosition, onReact: onReact, onReply: getReplyAction?.(entry), renderActions: renderMessageActions, renderContent: renderMessage, renderUserContent: renderPrompt, renderMenu: renderMessageMenu })] }));
+                const message = (_jsxs(_Fragment, { children: [entry.replyTo && renderReplyReference ? _jsx("div", { className: "zbd-app-message-reference", "data-side": entry.kind === 'user-message' ? 'user' : 'agent', children: renderReplyReference(entry) }) : null, _jsx(MessageBubble, { assetBase: assetBase, attachmentUrl: entry.attachment ? getAttachmentUrl?.(entry) : undefined, locale: locale, entry: entry, groupPosition: groupPosition, onReact: onReact, onReply: getReplyAction?.(entry), renderActions: renderMessageActions, renderContent: renderMessage, renderUserContent: renderPrompt, renderMenu: renderMessageMenu })] }));
                 return renderMemberEntry(message, author, groupPosition);
             }
         }

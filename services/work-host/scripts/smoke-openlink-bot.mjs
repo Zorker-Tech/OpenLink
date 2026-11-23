@@ -48,6 +48,9 @@ const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const recognizedSpeech = 'Please check the launch schedule.'
+const meetingSummary = 'Action item: check the launch schedule.'
+let resolveMeetingRead
+const meetingRead = new Promise(resolve => { resolveMeetingRead = resolve })
 const callSdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
 const speechToken = 'test-speech-token'
 const spokenReplyPrompt = 'Send the schedule as a voice message.'
@@ -200,6 +203,11 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'read-meeting-fixture') {
+        assert(body.result?.speech?.text === recognizedSpeech, 'The Worker did not read the saved meeting transcript')
+        resolveMeetingRead()
+        return response.writeHead(204).end()
+      }
       if (body.id === 'speech-fixture') {
         assert(JSON.stringify(body.result) === '{"status":"sent"}', 'Direct speech returned more than a receipt')
         speechReceipts += 1
@@ -337,6 +345,13 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message.startsWith('Summarize the saved meeting ')) {
+        const meetingId = body.message.split(' ')[4].replace(/\.$/, '')
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'read-meeting-fixture', parameters: { kind: 'meeting-read', meetingId, index: 0 } }) + '\n')
+        await meetingRead
+        response.write(JSON.stringify({ type: 'send-message', message: { content: meetingSummary } }) + '\n')
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message === spokenReplyPrompt) {
         assert(body.speechTool === true && !JSON.stringify(body).includes(speechToken), 'Direct Pi request did not advertise speech synthesis safely')
         const event = JSON.stringify({ type: 'openlink_bot_management', id: 'speech-fixture', parameters: { kind: 'speech', message: spokenReply } }) + '\n'
@@ -839,6 +854,30 @@ try {
   assert(proactiveManagementResolved, 'The background turn could not create a routine through its management tool')
   const persisted = await request(baseUrl, 'getAgentTranscript', { id: agentId })
   assert(persisted.some(entry => entry.kind === 'send-message' && entry.message?.content === proactiveText), 'The proactive result was not saved to the conversation')
+  const meeting = { agentId, meetingId: randomUUID() }
+  assert((await request(baseUrl, 'botMeeting', { ...meeting, action: 'finish', title: 'Weekly review', total: 1 })).status === 'invalid', 'An empty meeting should not be saved')
+  const part = { ...meeting, action: 'part', index: 0, durationMs: 1200, upload: { filename: 'Review.wav', contentBase64: voiceBytes } }
+  assert((await request(baseUrl, 'botMeeting', part)).status === 'saved', 'Meeting recording was not saved')
+  assert((await request(baseUrl, 'botMeeting', part)).status === 'saved', 'Meeting recording could not be retried')
+  assert((await request(baseUrl, 'botMeeting', { ...meeting, action: 'finish', title: 'Weekly review', total: 1 })).status === 'saved', 'Meeting recap was not saved')
+  const meetingPart = await request(baseUrl, 'botMeeting', { ...meeting, action: 'read', index: 0 })
+  assert(meetingPart?.title === 'Weekly review' && meetingPart.speech.text === recognizedSpeech, 'Meeting transcript was not stored with its recording')
+  const meetingAudio = await request(baseUrl, 'readBotAttachment', { agentId, entryId: 'meeting-' + meeting.meetingId + '-part-0' })
+  assert(meetingAudio?.contentBase64 === voiceBytes && meetingAudio.mediaType === 'audio/wav', 'Saved meeting audio cannot be played')
+  const deniedMeeting = await request(baseUrl, 'botMeeting', { ...meeting, agentId: secondAgentId, action: 'read', index: 0 })
+  assert(deniedMeeting.status === 'missing', 'A meeting became visible in another Bot conversation')
+  await request(baseUrl, 'sendPrompt', {
+    agentId, prompt: 'Summarize the saved meeting ' + meeting.meetingId + '.', clientNonce: 'meeting-summary-fixture', acceptOnly: true,
+  })
+  let summarized = false
+  const summaryDeadline = Date.now() + 8_000
+  while (!summarized && Date.now() < summaryDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: agentId })
+    summarized = entries.some(entry => entry.kind === 'send-message' && entry.message?.content === meetingSummary)
+    if (!summarized) await delay(50)
+  }
+  assert(summarized, 'Meeting summary did not reach the conversation')
+
   const released = await request(baseUrl, 'releaseBotBox', { agentId })
   assert(released?.released === true, 'releaseBotBox did not release the binding')
   const afterRelease = await request(baseUrl, 'getBotBoxStatus', { agentId })
@@ -854,6 +893,7 @@ try {
 } finally {
   resolveForm()
   resolveAttachment()
+  resolveMeetingRead()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),

@@ -47,6 +47,7 @@ export type TranscriptAttachment = {
   name: string
   kind: 'media' | 'file'
   audio?: true
+  meetingSpeech?: string | null
   batchId?: string
 }
 
@@ -82,6 +83,7 @@ export type SystemEntryData = {
     | { type: 'channel-changed'; action: 'connected' | 'disconnected'; name: string }
     | { type: 'memory-updated' }
     | { type: 'voice-call'; durationMs: number; reason: 'hangup' | 'connection-lost' | 'timeout' }
+    | { type: 'meeting'; meetingId: string; title: string; durationMs: number; total: number }
   timestampMs: number
 }
 

@@ -18,6 +18,7 @@ import type { ThemeMode } from '@/components/account-drawer'
 import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
 import { BotVoiceComposer } from '@/components/bot/bot-voice-composer'
 import { BotVoiceCall } from '@/components/bot/bot-voice-call'
+import { BotMeetingRecorder } from '@/components/bot/bot-meeting-recorder'
 import { BOT_ATTACHMENT_BYTES, BOT_ATTACHMENT_LIMIT, type BotAttachmentUpload } from '@/lib/bot-attachments'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
@@ -1209,7 +1210,10 @@ export function BotWorkspace({
                   {activeBot.kind === 'group' ? <span className="bot-group-member-count">{activeBot.members.length}</span> : null}
                 </button>
                 {activeBot.kind === 'bot' ? (
-                  <BotVoiceCall key={activeBot.id} botId={activeBot.id} name={activeBot.name} onEnded={() => { void loadBot(activeBot.id, true) }} />
+                  <>
+                    <BotVoiceCall key={activeBot.id} botId={activeBot.id} name={activeBot.name} onEnded={() => { void loadBot(activeBot.id, true) }} />
+                    <BotMeetingRecorder key={'meeting-' + activeBot.id} botId={activeBot.id} onSaved={() => { void loadBot(activeBot.id, true) }} />
+                  </>
                 ) : null}
                 {!activeDetail ? (
                   detailFailures[activeId] && !loadingMap[activeId] ? (
@@ -1255,6 +1259,12 @@ export function BotWorkspace({
                       locale={locale}
                       onFinishComputer={() => undefined}
                       onOpenComputer={openComputer}
+                      onSummarizeMeeting={async meetingId => {
+                        const response = await fetch('/api/bots/' + encodeURIComponent(activeBot.id) + '/meeting', {
+                          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'summarize', meetingId }),
+                        })
+                        if (!response.ok) throw new Error('Meeting summary request failed')
+                      }}
                       onReact={(entry, emoji) => {
                         void reactToBotMessage(activeId, entry.id, emoji)
                       }}

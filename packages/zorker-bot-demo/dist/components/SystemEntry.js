@@ -1,7 +1,22 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+import { useState } from 'react';
 import { ClockIcon } from './icons';
 import { SystemAgentPill } from './SystemAgentPill';
-export function SystemEntry({ entry, assetBase, locale }) {
+export function SystemEntry({ entry, assetBase, locale, onSummarizeMeeting }) {
+    const [summary, setSummary] = useState('idle');
+    if (entry.event.type === 'meeting') {
+        const { title, meetingId, durationMs, total } = entry.event;
+        const seconds = Math.floor(durationMs / 1_000);
+        const duration = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+        const chinese = locale?.startsWith('zh');
+        return _jsxs("div", { className: "zbd-system-line", children: [_jsx("span", { children: title }), _jsxs("span", { className: "zbd-system-inline", children: [total, chinese ? ' 段' : total === 1 ? ' part' : ' parts', " \u00B7 ", duration] }), onSummarizeMeeting ? _jsx("button", { type: "button", className: "zbd-meeting-summary", disabled: summary === 'waiting' || summary === 'queued', onClick: () => {
+                        setSummary('waiting');
+                        void onSummarizeMeeting(meetingId).then(() => setSummary('queued'), () => setSummary('failed'));
+                    }, children: summary === 'waiting' ? (chinese ? '正在请求…' : 'Requesting…') :
+                        summary === 'queued' ? (chinese ? '纪要已排队' : 'Summary queued') :
+                            summary === 'failed' ? (chinese ? '重试生成纪要' : 'Retry summary') :
+                                chinese ? '生成纪要' : 'Summarize meeting' }) : null] });
+    }
     if (entry.event.type === 'voice-call') {
         const elapsed = Math.floor(entry.event.durationMs / 1000);
         const duration = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');

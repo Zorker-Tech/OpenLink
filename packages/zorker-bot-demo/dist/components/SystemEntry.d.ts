@@ -5,6 +5,7 @@ export type SystemEntryProps = {
     }>;
     assetBase: string;
     locale?: string | undefined;
+    onSummarizeMeeting?: ((meetingId: string) => Promise<void>) | undefined;
 };
-export declare function SystemEntry({ entry, assetBase, locale }: SystemEntryProps): import("react").JSX.Element;
+export declare function SystemEntry({ entry, assetBase, locale, onSummarizeMeeting }: SystemEntryProps): import("react").JSX.Element;
 //# sourceMappingURL=SystemEntry.d.ts.map

@@ -13,6 +13,7 @@ import { getSlateAgentsRootDir } from "./storage/agent-paths.ts"
 import { BotRuntimeStore, type BotRuntimeBinding } from "./bot/bot-runtime-store.ts"
 import { createBotRuntimeGateway } from "./bot/bot-runtime-gateway.ts"
 import { createBotAudioTranscriber } from "./bot/bot-audio-transcription.ts"
+import { readBotMeeting } from "./bot/bot-meetings.ts"
 import { createBotSpeechSynthesizer } from "./bot/bot-speech.ts"
 import { fillBotChromeLogin } from "./bot/substrate-client.ts"
 import { createPiBotRunStep } from "./bot/pi-bot-runner.ts"
@@ -121,6 +122,12 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               manageBot: async (id, parameters) => {
+                if (parameters.kind === 'meeting-read') {
+                  if (groupMember) return { status: 'unavailable' }
+                  const transcript = started.api('transcript') as Record<string, any>
+                  const entries = await transcript.getAgentTranscript(binding.agentId)
+                  return readBotMeeting(entries, parameters.meetingId, parameters.index)
+                }
                 if (parameters.kind !== 'mcp' && parameters.kind !== 'vault-fill') return manageBot?.(id, parameters) ?? { error: 'BOT_MANAGEMENT_UNAVAILABLE' }
                 const current = botRuntimeStore.read(binding.agentId)
                 if (parameters.kind === 'vault-fill') {
