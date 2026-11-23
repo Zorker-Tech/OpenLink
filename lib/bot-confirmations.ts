@@ -26,7 +26,7 @@ function confirmationOptions(value: unknown): string[] | undefined {
 
 export function parseBotQuestionWidget(card: Record<string, unknown>): BotConfirmationRequest | null {
   if (card.kind !== 'bot-question' || typeof card.id !== 'string' || !BOT_CONFIRMATION_ID_PATTERN.test(card.id)) return null
-  const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor' || card.method === 'form' || card.method === 'vault-login'
+  const method = card.method === 'confirm' || card.method === 'select' || card.method === 'input' || card.method === 'editor' || card.method === 'form' || card.method === 'vault-login' || card.method === 'computer-handoff'
     ? card.method : undefined
   const fields: ConfirmationField[] = []
   if (method === 'form') {

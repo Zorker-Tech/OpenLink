@@ -15,7 +15,7 @@ import {
 } from '@zorker/bot-demo/app'
 import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
-import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
+import { BotComputerHandoffCard, BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
 import { BotVoiceComposer } from '@/components/bot/bot-voice-composer'
 import { BotVoiceCall } from '@/components/bot/bot-voice-call'
 import { BotMeetingRecorder } from '@/components/bot/bot-meeting-recorder'
@@ -307,6 +307,8 @@ export function BotWorkspace({
   const [paletteView, setPaletteView] = useState<'search' | 'create'>('search')
   const [createInitialName, setCreateInitialName] = useState('')
   const [computerOpen, setComputerOpen] = useState(false)
+  const [handoffSubmitting, setHandoffSubmitting] = useState<string | null>(null)
+  const pendingHandoffAnswer = useRef(false)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [routineEditor, setRoutineEditor] = useState<BotRoutine | null>(null)
@@ -323,6 +325,7 @@ export function BotWorkspace({
   ), [activeDetail?.transcript])
   const activeReply = replyTarget?.botId === activeId ? replyTarget : null
   const activeConfirmations = activeDetail?.pendingConfirmations ?? []
+  const activeHandoff = activeConfirmations.findLast(request => request.inputKind === 'computer-handoff')
   const activePending = pendingMap[activeId] ?? null
   const activeGroupSpeaker = activePending?.groupMember
     ? activeBot?.members.find(member => member.workAgentId === activePending.groupMember?.id) : undefined
@@ -908,6 +911,7 @@ export function BotWorkspace({
     confirmationId: string,
     approved: boolean,
     value?: string,
+    computerHandoff = false,
   ) => {
     const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/confirmation`, {
       method: 'POST',
@@ -915,6 +919,7 @@ export function BotWorkspace({
       body: JSON.stringify({
         id: confirmationId,
         ...(value !== undefined ? { value } : { approved }),
+        ...(computerHandoff ? { computerHandoff: true } : {}),
       }),
       cache: 'no-store',
     })
@@ -924,6 +929,22 @@ export function BotWorkspace({
     }
     applyUpdate(botId, { type: 'confirmation-resolved', id: confirmationId })
   }, [applyUpdate])
+
+  const answerComputerHandoff = useCallback(async (botId: string, id: string, completed: boolean) => {
+    if (pendingHandoffAnswer.current) return
+    pendingHandoffAnswer.current = true
+    setHandoffSubmitting(id)
+    setError(null)
+    try {
+      await resolveBotConfirmation(botId, id, completed, undefined, true)
+      if (activeIdRef.current === botId) setComputerOpen(false)
+    } catch {
+      if (activeIdRef.current === botId) setError(t('暂时无法交还电脑，请重试。'))
+    } finally {
+      pendingHandoffAnswer.current = false
+      setHandoffSubmitting(null)
+    }
+  }, [resolveBotConfirmation, t])
 
   const saveBotVaultLogin = useCallback(async (botId: string, id: string, username: string, password: string) => {
     const response = await fetch(`/api/bots/${encodeURIComponent(botId)}/vault-answer`, {
@@ -938,6 +959,10 @@ export function BotWorkspace({
 
   const renderBotInteraction = (botId: string, question: Extract<TranscriptEntry, { kind: 'confirmation' }>['confirmation']) => {
     const onResolve = (id: string, approved: boolean, value?: string) => resolveBotConfirmation(botId, id, approved, value)
+    if (question.inputKind === 'computer-handoff') {
+      return <BotComputerHandoffCard key={question.id} question={question} computerOpen={computerOpen} busy={handoffSubmitting === question.id}
+        onOpen={openComputer} onAnswer={completed => { void answerComputerHandoff(botId, question.id, completed) }} />
+    }
     if (question.inputKind === 'vault-login') {
       return <BotVaultLoginCard key={question.id} question={question} onResolve={onResolve} onSave={(id, username, password) => saveBotVaultLogin(botId, id, username, password)} />
     }
@@ -1291,7 +1316,7 @@ export function BotWorkspace({
                         ? undefined : () => startReply(entry.id, entry.content)}
                       key={activeId}
                       locale={locale}
-                      onFinishComputer={() => undefined}
+                      onFinishComputer={() => { if (activeHandoff) void answerComputerHandoff(activeBot.id, activeHandoff.id, true) }}
                       onOpenComputer={openComputer}
                       onSummarizeMeeting={async meetingId => {
                         const response = await fetch('/api/bots/' + encodeURIComponent(activeBot.id) + '/meeting', {
@@ -1439,6 +1464,7 @@ export function BotWorkspace({
                   botId={activeBot.id}
                   botName={activeBot.name}
                   theme={activeTheme}
+                  handoff={activeHandoff ? { busy: handoffSubmitting === activeHandoff.id, onReturn: () => { void answerComputerHandoff(activeBot.id, activeHandoff.id, true) } } : undefined}
                   onClose={() => setComputerOpen(false)}
                 />
               ) : null}

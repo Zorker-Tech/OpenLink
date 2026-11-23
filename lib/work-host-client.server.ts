@@ -583,6 +583,7 @@ export async function respondBotExtensionUi(input: {
   confirmed?: boolean
   value?: string
   cancelled?: true
+  computerHandoff?: true
 }): Promise<void> {
   await request('respondBotExtensionUi', input, { timeoutMs: 15_000 })
 }

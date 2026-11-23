@@ -1361,5 +1361,12 @@
   "录制当前 Bot 的桌面画面，以便回放并提取操作步骤。": "Enregistrez le bureau de ce Bot pour le revoir et en extraire les étapes.",
   "教学任务已排队，请查看聊天。": "La tâche d’apprentissage est en file d’attente. Consultez le chat.",
   "正在发送教学画面…": "Envoi des images de la démonstration…",
-  "教学录制或提交失败。请重试。": "Échec de l’enregistrement ou de l’envoi. Réessayez."
+  "教学录制或提交失败。请重试。": "Échec de l’enregistrement ou de l’envoi. Réessayez.",
+  "Bot 请求你操作电脑": "Le Bot a besoin que vous utilisiez son ordinateur",
+  "等待你操作": "En attente de votre action",
+  "交还给 Bot": "Rendre le contrôle au Bot",
+  "接管电脑": "Prendre le contrôle",
+  "跳过此步骤": "Passer cette étape",
+  "暂时无法交还电脑，请重试。": "Impossible de rendre le contrôle. Réessayez.",
+  "已处理": "Résolu"
 }

@@ -85,6 +85,18 @@ test('the Bot stream surfaces confirmation boundaries without waiting for a relo
   assert.ok(resolvedUpdate.updates.some((update) => update.type === 'confirmation-resolved' && update.id === 'exec:3'))
 })
 
+test('a computer handoff survives transcript hydration until it is completed', () => {
+  const card = { id: 'computer-card', kind: 'send-message', timestampMs: 1, message: {
+    type: 'widget', widget: { kind: 'bot-question', id: 'takeover-1', method: 'computer-handoff', title: 'Computer handoff', prompt: 'Choose an account.' },
+  } }
+  const [request] = pendingBotConfirmationsFromWorkHostEntries([card])
+  assert.equal(request.inputKind, 'computer-handoff')
+  assert.equal(normalizeWorkHostTranscript([card])[0].confirmation.inputKind, 'computer-handoff')
+  const resolution = { id: 'done', kind: 'event', timestampMs: 2, event: { type: 'confirmation-resolved', extensionUiId: 'takeover-1' } }
+  assert.deepEqual(pendingBotConfirmationsFromWorkHostEntries([card, resolution]), [])
+  assert.equal(normalizeWorkHostTranscript([card, resolution])[0].confirmation.status, 'answered')
+})
+
 test('a multi-field form survives normalization and closes on a durable resolution', () => {
   const fields = [
     { id: 'project', label: 'Project', kind: 'text', required: true, placeholder: 'Enter a name' },

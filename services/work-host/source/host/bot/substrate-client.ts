@@ -250,7 +250,7 @@ export async function fillBotChromeLogin(
 /** Answer a waiting Pi extension dialog through the Bot's own worker. */
 export async function respondBotWorkerExtensionUi(
   binding: BotRuntimeBinding,
-  response: { readonly id: string; readonly confirmed?: boolean; readonly value?: string; readonly cancelled?: true; readonly vaultSaved?: true },
+  response: { readonly id: string; readonly confirmed?: boolean; readonly value?: string; readonly cancelled?: true; readonly vaultSaved?: true; readonly computerHandoff?: true },
   groupMember = false,
 ): Promise<void> {
   let result: Response;

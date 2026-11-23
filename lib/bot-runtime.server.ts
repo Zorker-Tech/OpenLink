@@ -127,7 +127,7 @@ export async function releaseBotRuntime(bot: BotSummary): Promise<void> {
 
 export async function respondBotConfirmation(
   bot: BotSummary,
-  input: { id: string; approved?: boolean; value?: string },
+  input: { id: string; approved?: boolean; value?: string; computerHandoff?: true },
 ): Promise<void> {
   const response = input.approved === true
     ? { confirmed: true as const }
@@ -139,6 +139,7 @@ export async function respondBotConfirmation(
       agentId: bot.workAgentId,
       id: input.id,
       ...(bot.kind === 'group' ? { group: true as const } : {}),
+      ...(input.computerHandoff ? { computerHandoff: true as const } : {}),
       ...response,
     })
   } catch (error) {

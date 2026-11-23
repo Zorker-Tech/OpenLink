@@ -118,7 +118,7 @@ export type ConfirmationEntry = {
     title: string
     message?: string
     options?: string[]
-    inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form' | 'vault-login'
+    inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form' | 'vault-login' | 'computer-handoff'
     fields?: ConfirmationField[]
     placeholder?: string
     vaultOrigin?: string

@@ -3,6 +3,8 @@
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import { BotTeaching } from '@/components/bot/bot-teaching'
+import { Button } from '@/components/ui/button'
+import { useT } from '@/lib/i18n/client'
 import { useState } from 'react'
 
 type BotWorkspaceViewProps = {
@@ -11,6 +13,7 @@ type BotWorkspaceViewProps = {
   avatarColor: string
   avatarShape: string
   theme: 'light' | 'dark'
+  handoff?: { busy: boolean; onReturn: () => void }
   onClose: () => void
 }
 
@@ -24,9 +27,11 @@ export function BotWorkspaceView({
   avatarColor,
   avatarShape,
   theme,
+  handoff,
   onClose,
 }: BotWorkspaceViewProps) {
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
+  const t = useT()
   const pane = usePaneResize({
     defaultWidth: 560,
     minWidth: 380,
@@ -50,7 +55,8 @@ export function BotWorkspaceView({
       />
       <div className="zbd-side-pane-inner">
         <header className="relative flex h-11 shrink-0 items-center gap-2 bg-[var(--app-background)] px-3">
-          <BotTeaching botId={botId} canvas={canvas} />
+          {handoff ? <Button size="sm" type="button" disabled={handoff.busy || !canvas} onClick={handoff.onReturn}>{t('交还给 Bot')}</Button>
+            : <BotTeaching botId={botId} canvas={canvas} />}
           <h1 className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold tracking-[-0.05px] text-[var(--app-foreground)]">
             {botName}&apos;s computer
           </h1>

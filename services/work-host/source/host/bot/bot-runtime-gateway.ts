@@ -122,14 +122,19 @@ export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): B
       const confirmed = body.confirmed;
       const value = body.value;
       const cancelled = body.cancelled;
+      const computerHandoff = body.computerHandoff;
       if (confirmed !== undefined && typeof confirmed !== "boolean") throw new BotSubstrateError("confirmed is invalid", 400, "BOT_RUNTIME_ARGS_INVALID", false);
       if (value !== undefined && (typeof value !== "string" || value.length > 100_000)) throw new BotSubstrateError("value is invalid", 400, "BOT_RUNTIME_ARGS_INVALID", false);
       if (cancelled !== undefined && cancelled !== true) throw new BotSubstrateError("cancelled is invalid", 400, "BOT_RUNTIME_ARGS_INVALID", false);
+      if (computerHandoff !== undefined && (computerHandoff !== true || groupMember || (confirmed !== true && cancelled !== true) || value !== undefined)) {
+        throw new BotSubstrateError('The computer handoff response is invalid', 400, 'BOT_RUNTIME_ARGS_INVALID', false);
+      }
       await respondBotWorkerExtensionUi(binding, {
         id,
         ...(confirmed === undefined ? {} : { confirmed }),
         ...(value === undefined ? {} : { value }),
         ...(cancelled === true ? { cancelled: true as const } : {}),
+        ...(computerHandoff === true ? { computerHandoff: true as const } : {}),
       }, groupMember);
       return { ok: true };
     },

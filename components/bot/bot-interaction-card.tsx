@@ -1,6 +1,6 @@
 'use client'
 
-import { CircleHelp, ListChecks, LockKeyhole } from 'lucide-react'
+import { CircleHelp, ListChecks, LockKeyhole, Monitor } from 'lucide-react'
 import { useRef, useState, type FormEvent } from 'react'
 import type { ConfirmationEntry } from '@zorker/bot-demo'
 import { Button } from '@/components/ui/button'
@@ -12,6 +12,34 @@ type Resolve = (id: string, approved: boolean, value?: string) => Promise<void>
 type SaveLogin = (id: string, username: string, password: string) => Promise<{ resumed: boolean }>
 
 const control = 'w-full rounded-md border border-[var(--app-control-border)] bg-[var(--app-background)] px-3 py-2 text-sm'
+
+export function BotComputerHandoffCard({ question, computerOpen, busy, onOpen, onAnswer }: {
+  question: Question
+  computerOpen: boolean
+  busy: boolean
+  onOpen: () => void
+  onAnswer: (completed: boolean) => void
+}) {
+  const t = useT()
+  const title = t('Bot 请求你操作电脑')
+  const pending = question.status === 'pending'
+  return <section aria-label={title} aria-busy={busy} className="w-full max-w-lg space-y-3 rounded-xl border border-[var(--app-border)] bg-[var(--app-surface)] p-4 text-[var(--app-foreground)]">
+    <div className="flex items-start gap-2.5">
+      <Monitor aria-hidden className="mt-0.5 size-[18px] shrink-0 text-[var(--app-muted)]" />
+      <div className="min-w-0 flex-1">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {question.message ? <p className="mt-1 whitespace-pre-wrap break-words text-sm">{question.message}</p> : null}
+      </div>
+      <span className="shrink-0 text-xs text-[var(--app-muted)]">{pending ? t('等待你操作') : t('已处理')}</span>
+    </div>
+    {pending ? <div className="flex flex-wrap gap-2">
+      {computerOpen
+        ? <Button size="sm" disabled={busy} type="button" onClick={() => onAnswer(true)}>{t('交还给 Bot')}</Button>
+        : <Button size="sm" disabled={busy} type="button" onClick={onOpen}>{t('接管电脑')}</Button>}
+      <Button size="sm" variant="ghost" disabled={busy} type="button" onClick={() => onAnswer(false)}>{t('跳过此步骤')}</Button>
+    </div> : null}
+  </section>
+}
 
 export function BotVaultLoginCard({ question, onResolve, onSave }: { question: Question; onResolve: Resolve; onSave: SaveLogin }) {
   const t = useT()

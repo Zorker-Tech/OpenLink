@@ -28,7 +28,7 @@ type RunStepContext = Parameters<RunnerStep>[1];
 const DEFAULT_IDLE_TIMEOUT_MS = 15 * 60_000;
 const DEFAULT_TOTAL_TIMEOUT_MS = 60 * 60_000;
 const ABORT_GRACE_MS = 5_000;
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form", "vault-login"]);
+const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor", "form", "vault-login", "computer-handoff"]);
 const BOT_DELIVERY_GUIDANCE = [
   'Use SendMessage promptly when you have a useful first response. Answer simple questions directly and respond naturally to greetings.',
   'For a longer task, start with the actual request and a concrete first step or a focused question. Avoid generic acknowledgements and claims about work you have not done.',
@@ -141,6 +141,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
   let settled = false;
   const direct = !proactive && context.runOptions.hidden !== true && options.groupMember !== true;
   const teachWorkflow = direct && context.runOptions.teachWorkflow === true;
+  const handoffs = new Set<string>();
   let savedTeachingWorkflow: Record<string, unknown> | undefined;
   const messageId = context.runOptions.messageId;
   const first = direct && typeof messageId === 'string'
@@ -409,12 +410,14 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
           continue;
         }
         if (type === "extension_ui_request") {
-          if (!groupMember || (groupAttachments?.available() && event.groupQuestion === true && event.method !== 'vault-login')) {
+          if (!groupMember || (groupAttachments?.available() && event.groupQuestion === true && event.method !== 'vault-login' && event.method !== 'computer-handoff')) {
+            if (event.method === 'computer-handoff' && typeof event.id === 'string') handoffs.add(event.id);
             emitExtensionUiCard(event, emit, now, context.runOptions.ackToken, emitGateway);
           }
           continue;
         }
         if (type === "openlink_confirmation_resolved" && (!groupMember || groupAttachments) && typeof event.id === "string") {
+          handoffs.delete(event.id);
           emit({ type: "bot-question-resolved", id: event.id, timestampMs: now() });
           continue;
         }
@@ -447,6 +450,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     }
     throw error;
   } finally {
+    for (const id of handoffs) emit({ type: "bot-question-resolved", id, timestampMs: now() });
     if (idleTimer !== undefined) clearTimeout(idleTimer);
     if (totalTimer !== undefined) clearTimeout(totalTimer);
     context.signal.removeEventListener("abort", onAbort);

@@ -79,10 +79,14 @@ interface AgentExtensionUiResponse {
   value?: string
   cancelled?: true
   vaultSaved?: true
+  computerHandoff?: true
 }
+
+class ComputerHandoffExpired extends Error {}
 
 interface PendingExtensionUiRequest {
   vault: boolean
+  computerHandoff: boolean
   resolve(response: AgentExtensionUiResponse): void
   cancel(): void
 }
@@ -366,11 +370,13 @@ async function readExtensionUiResponse(request: IncomingMessage): Promise<AgentE
   const value = body.value
   const cancelled = body.cancelled
   const vaultSaved = body.vaultSaved
+  const computerHandoff = body.computerHandoff
   if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(id)) throw new Error('Extension UI response id is invalid')
   if (confirmed !== undefined && typeof confirmed !== 'boolean') throw new Error('Extension UI confirmation is invalid')
   if (value !== undefined && (typeof value !== 'string' || value.length > 100_000)) throw new Error('Extension UI value is invalid')
   if (cancelled !== undefined && cancelled !== true) throw new Error('Extension UI cancellation is invalid')
   if (vaultSaved !== undefined && vaultSaved !== true) throw new Error('Extension UI receipt is invalid')
+  if (computerHandoff !== undefined && computerHandoff !== true) throw new Error('Extension UI handoff is invalid')
   if ([confirmed, value, cancelled, vaultSaved].filter(item => item !== undefined).length !== 1) throw new Error('Supply exactly one extension UI response')
   return {
     id,
@@ -378,6 +384,7 @@ async function readExtensionUiResponse(request: IncomingMessage): Promise<AgentE
     ...(value !== undefined ? { value } : {}),
     ...(cancelled === true ? { cancelled: true } : {}),
     ...(vaultSaved === true ? { vaultSaved: true } : {}),
+    ...(computerHandoff === true ? { computerHandoff: true } : {}),
   }
 }
 
@@ -491,6 +498,8 @@ class SdkAgentRuntime {
   private skillHints?: string
   private teaching = false
   private teachingWithImages = false
+  private computerHandoff = false
+  private deferToolsAfterHandoff = false
   private activeAbort?: () => void
   private cancelRequested = false
   private activeResponse?: ServerResponse
@@ -844,6 +853,7 @@ class SdkAgentRuntime {
       const touchTurn = () => {
         if (idleTimer) clearTimeout(idleTimer)
         idleTimer = setTimeout(() => {
+          if (this.computerHandoff) { touchTurn(); return }
           void session.abort()
           rejectIdle(new Error(`Pi turn stopped emitting events for ${this.worker.turnIdleTimeoutMs}ms`))
         }, this.worker.turnIdleTimeoutMs)
@@ -929,6 +939,7 @@ class SdkAgentRuntime {
       this.skillHints = undefined
       this.teaching = false
       this.teachingWithImages = false
+      this.deferToolsAfterHandoff = false
       this.busy = false
       this.cancelRequested = false
       this.activeResponse = undefined
@@ -974,11 +985,20 @@ class SdkAgentRuntime {
   async resolveExtensionUi(response: AgentExtensionUiResponse): Promise<void> {
     const pending = this.pendingUi.get(response.id)
     if (!pending || !this.activeResponse || this.activeResponse.writableEnded) {
+      if (response.computerHandoff) throw new ComputerHandoffExpired('The computer handoff is no longer active')
       throw new Error('No active extension UI request matches this response')
     }
+    if (response.computerHandoff && !pending.computerHandoff) throw new Error('This answer does not match a computer handoff')
     if (!response.cancelled && pending.vault !== (response.vaultSaved === true)) throw new Error('This response does not match the requested input surface')
+    if (pending.computerHandoff && (response.value !== undefined || response.vaultSaved || (!response.cancelled && response.confirmed !== true))) {
+      throw new Error('Return control with a completion or cancellation response')
+    }
     pending.resolve(response)
     this.writeFrame({ type: 'openlink_confirmation_resolved', id: response.id, ...(response.cancelled ? { cancelled: true } : {}) })
+  }
+
+  isComputerHandedOver(): boolean {
+    return this.computerHandoff
   }
 
   private writeFrame(value: unknown): boolean {
@@ -1029,6 +1049,7 @@ class SdkAgentRuntime {
       if (options?.timeout && options.timeout > 0) timeout = setTimeout(onAbort, options.timeout)
       this.pendingUi.set(id, {
         vault: request.method === 'vault-login',
+        computerHandoff: request.method === 'computer-handoff',
         resolve: (uiResponse) => finish(parse(uiResponse)),
         cancel: onAbort,
       })
@@ -1223,6 +1244,9 @@ class SdkAgentRuntime {
         this.worker.desktopExtensionPath,
       ]),
       extensionFactories: [pi => {
+        pi.on('turn_start', () => { this.deferToolsAfterHandoff = false })
+        pi.on('tool_call', () => this.deferToolsAfterHandoff
+          ? { block: true, reason: 'Choose the next tool after reading the result of the computer handoff.' } : undefined)
         pi.on('before_agent_start', event => {
           const skillPolicy = this.worker.botMode && !this.groupTurn
             ? 'Apply a private library skill only after UseBotSkill returns its enabled instructions in the current turn. Prior tool results may be outdated.' : ''
@@ -1281,6 +1305,31 @@ class SdkAgentRuntime {
           },
         })] : []),
         ...(this.worker.botMode && !this.groupTurn ? [defineTool({
+          name: 'RequestComputerHelp',
+          label: 'Hand the Bot computer to the user',
+          description: 'Pause the current task and open a handoff card for a step the user must complete in the Bot Computer. Prepare the exact screen first and request one action. Never collect credentials or codes in chat. After control returns, inspect the current desktop before continuing. If the user skips the step, do not assume it happened.',
+          executionMode: 'sequential',
+          parameters: Type.Object({ instruction: Type.String({ minLength: 1, maxLength: 600 }) }),
+          execute: async (_id, { instruction }, signal) => {
+            if (activeGroupTurn || this.computerHandoff || !instruction.trim()) {
+              return { content: [{ type: 'text' as const, text: JSON.stringify({ status: 'unavailable' }) }], details: {} }
+            }
+            this.deferToolsAfterHandoff = true
+            this.computerHandoff = true
+            const heartbeat = setInterval(() => this.writeFrame({ type: 'openlink_handoff_heartbeat' }), 10_000)
+            heartbeat.unref()
+            try {
+              const completed = await this.requestUi({ method: 'computer-handoff', title: 'Computer handoff', message: instruction.trim() },
+                { signal, timeout: 10 * 60_000 }, false, response => response.confirmed === true && !response.cancelled)
+              const result = completed ? { status: 'returned', next: 'Inspect the desktop and verify the result before continuing.' }
+                : { status: 'not-completed', next: 'Treat the requested step as unconfirmed and do not try it on behalf of the user.' }
+              return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+            } finally {
+              clearInterval(heartbeat)
+              this.computerHandoff = false
+            }
+          },
+        }), defineTool({
           name: 'UseBotSkill',
           label: 'Use a skill from this Bot’s library',
           description: 'List the enabled reusable skills when they may be relevant, then read a matching skill by ID before using it. Apply it within the scope of the current task and existing permissions.',
@@ -1806,6 +1855,11 @@ const server = createServer((request, response) => {
     if (groupTurn && !(runtime instanceof SdkAgentRuntime)) throw new Error('Group turns require the Pi runtime')
     if (!groupTurn) await ensureRuntimeReady()
     if (groupTurn && activeGroupTurn) throw new Error('A group turn is already running')
+    if (groupTurn && runtime instanceof SdkAgentRuntime && runtime.isComputerHandedOver()) {
+      response.writeHead(409, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ error: 'The user is operating the Bot computer' }))
+      return
+    }
     response.writeHead(200, {
       'Content-Type': 'application/x-ndjson; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
@@ -1835,7 +1889,7 @@ const server = createServer((request, response) => {
     if (response.headersSent) {
       if (!response.writableEnded) response.end(`${JSON.stringify({ type: 'extension_error', error: message, terminal: true })}\n`)
     } else {
-      response.writeHead(400, { 'Content-Type': 'application/json' })
+      response.writeHead(error instanceof ComputerHandoffExpired ? 410 : 400, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ error: message }))
     }
   })

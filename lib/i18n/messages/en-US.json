@@ -1532,5 +1532,11 @@
   "录制当前 Bot 的桌面画面，以便回放并提取操作步骤。": "Record this Bot’s desktop to review it and extract steps.",
   "教学任务已排队，请查看聊天。": "The teaching task is queued. Check the chat.",
   "正在发送教学画面…": "Sending demonstration frames…",
-  "教学录制或提交失败。请重试。": "Recording or submission failed. Try again."
+  "教学录制或提交失败。请重试。": "Recording or submission failed. Try again.",
+  "Bot 请求你操作电脑": "The Bot needs you to use its computer",
+  "等待你操作": "Waiting for you",
+  "交还给 Bot": "Return control to Bot",
+  "接管电脑": "Take over computer",
+  "跳过此步骤": "Skip this step",
+  "暂时无法交还电脑，请重试。": "Could not return control. Try again."
 }

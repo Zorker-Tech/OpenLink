@@ -60,6 +60,13 @@ const teachingPrompt = 'Learn the release review procedure from this demonstrati
 const teachingFirstReply = 'I’ll check the sequence and identify the reusable steps.'
 const teachingInstructions = { name: 'Release review procedure', description: 'Review a release from the recorded example.', body: 'Open the release notes, verify checks, and summarize the outcome.' }
 const teachingReceipts = []
+const handoffPrompt = 'Open the account chooser and let me pick an account.'
+const handoffId = 'computer-handoff-fixture'
+const handoffInstruction = 'Choose an account in the prepared desktop window.'
+const handoffResult = 'I verified the selected account and continued the task.'
+let resolveHandoff
+let returnedHandoff = false
+const handoffWait = new Promise(resolve => { resolveHandoff = resolve })
 const delegatedParentPrompt = 'Delegate a local workspace review.'
 const delegatedTask = 'Read the project notes and report the approved plan.'
 const delegatedResult = 'The workspace review verified the approved plan.'
@@ -390,6 +397,13 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === handoffPrompt) {
+        response.write(JSON.stringify({ type: 'extension_ui_request', id: handoffId, method: 'computer-handoff', title: 'Computer handoff', message: handoffInstruction }) + '\n')
+        await handoffWait
+        response.write(JSON.stringify({ type: 'openlink_confirmation_resolved', id: handoffId }) + '\n')
+        response.write(JSON.stringify({ type: 'send-message', message: { content: handoffResult } }) + '\n')
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message === teachingPrompt || body.message === teachingPrompt + ' Unapproved tool.') {
         const teaching = body.message === teachingPrompt
         assert((body.teachWorkflow === true) === teaching, 'The Worker received the wrong teaching authorization')
@@ -493,6 +507,13 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/extension-ui-response') {
       const body = await readJson(request)
+      if (body.id === handoffId) {
+        if (returnedHandoff) return json(response, 410, { error: 'The computer handoff is no longer active' })
+        assert(body.computerHandoff === true && body.confirmed === true && body.value === undefined, 'The handoff answer did not reach its waiting Worker')
+        returnedHandoff = true
+        resolveHandoff()
+        return response.writeHead(204).end()
+      }
       if (body.id === 'form-fixture') {
         assert(JSON.parse(body.value).project === 'Launch plan', 'The answer did not reach the waiting Worker')
         resolveForm()
@@ -835,6 +856,31 @@ try {
   await skills(secondAgentId, { action: 'delete', id: copied.privateSkills[0].id })
 
   const workflows = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input })
+  await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: handoffPrompt, clientNonce: randomUUID(), acceptOnly: true })
+  const handoffDeadline = Date.now() + 8_000
+  let handoffEntry
+  while (!handoffEntry && Date.now() < handoffDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: secondAgentId })
+    handoffEntry = entries.find(entry => entry.message?.widget?.id === handoffId)
+    assert(!entries.some(entry => entry.message?.content === handoffResult), 'The Bot continued before the user returned control')
+    if (!handoffEntry) await delay(50)
+  }
+  assert(handoffEntry?.message?.widget?.method === 'computer-handoff' && handoffEntry.message.widget.prompt === handoffInstruction, 'The handoff card was not written to the target transcript')
+  const handoffReceipt = await request(baseUrl, 'respondBotExtensionUi', { agentId: secondAgentId, id: handoffId, computerHandoff: true, confirmed: true })
+  assert(handoffReceipt.ok === true, 'The handoff could not be completed')
+  let continuedHandoff = false
+  while (!continuedHandoff && Date.now() < handoffDeadline) {
+    const entries = await request(baseUrl, 'getAgentTranscript', { id: secondAgentId })
+    continuedHandoff = entries.some(entry => entry.event?.extensionUiId === handoffId) && entries.some(entry => entry.message?.content === handoffResult)
+    if (!continuedHandoff) await delay(50)
+  }
+  assert(continuedHandoff, 'The handoff did not settle and resume the original task')
+  const repeatedHandoff = await fetch(baseUrl + '/api/respondBotExtensionUi', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + gatewayToken, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agentId: secondAgentId, id: handoffId, computerHandoff: true, confirmed: true }),
+  })
+  assert(repeatedHandoff.status === 410, 'The gateway did not report an already closed handoff as expired')
+
   await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: teachingPrompt, clientNonce: randomUUID(), acceptOnly: true, teachWorkflow: true, requireQuickBotReply: true,
     attachmentUploads: [{ filename: 'demonstration-1.jpg', contentBase64: Buffer.from([255, 216, 255, 217]).toString('base64') }] })
   await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: teachingPrompt + ' Unapproved tool.', clientNonce: randomUUID(), acceptOnly: true })
@@ -1086,6 +1132,7 @@ try {
   resolveMeetingRead()
   releaseProactive()
   releaseDelegated()
+  resolveHandoff()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),
