@@ -291,6 +291,7 @@ export function BotWorkspace({
   const [pendingMap, setPendingMap] = useState<Record<string, BotPendingBeat | null>>({})
   const [taskTitleMap, setTaskTitleMap] = useState<Record<string, string>>({})
   const [taskStateMap, setTaskStateMap] = useState<Record<string, string | null>>({})
+  const [taskRevision, setTaskRevision] = useState(0)
   const [loadingMap, setLoadingMap] = useState<Record<string, boolean>>({})
   const [detailFailures, setDetailFailures] = useState<Record<string, boolean>>({})
   const [warmingMap, setWarmingMap] = useState<Record<string, boolean>>({})
@@ -744,6 +745,10 @@ export function BotWorkspace({
   }, [refreshRoster, workHostReady])
 
   const applyUpdate = useCallback((botId: string, update: BotStreamUpdate) => {
+    if (update.type === 'tasks-changed' || update.type === 'done') {
+      if (activeIdRef.current === botId) setTaskRevision(current => current + 1)
+      if (update.type === 'tasks-changed') return
+    }
     if (update.type === 'management') {
       if (update.routines) {
         void fetch(`/api/bots/${encodeURIComponent(botId)}/routines`, { cache: 'no-store' })
@@ -1413,6 +1418,7 @@ export function BotWorkspace({
                   theme={activeTheme}
                   routines={activeDetail?.routines ?? []}
                   transcript={activeTranscript}
+                  taskRevision={taskRevision}
                   onClose={() => setDetailsOpen(false)}
                   onEditProfile={() => setProfileOpen(true)}
                   onEditRoutine={setRoutineEditor}

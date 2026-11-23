@@ -1540,7 +1540,7 @@
 .bot-profile-tabs {
   display: grid;
   width: fit-content;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   margin: 0 auto;
   padding: 3px;
@@ -1551,7 +1551,7 @@
 .bot-profile-tabs button {
   min-height: 30px;
   min-width: 0;
-  padding: 0 14px;
+  padding: 0 11px;
   border-radius: 999px;
   color: var(--app-muted);
   font-size: 13px;

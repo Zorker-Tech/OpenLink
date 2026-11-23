@@ -3,6 +3,7 @@
 import { AgentAvatar } from '@zorker/avatar'
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { BotConversationOutline } from '@/components/bot/bot-conversation-outline'
+import { BotTaskPanel } from '@/components/bot/bot-task-panel'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import type { BotInspirationState, BotRoutine, BotSummary } from '@/lib/bot-types'
 import type { BotTranscriptEntry } from '@/lib/bot-transcript'
@@ -31,6 +32,7 @@ type BotDetailsPaneProps = {
   theme: 'light' | 'dark'
   routines: readonly BotRoutine[]
   transcript: readonly BotTranscriptEntry[]
+  taskRevision: number
   onClose: () => void
   onEditProfile: () => void
   onEditRoutine: (routine: BotRoutine) => void
@@ -41,7 +43,7 @@ type BotDetailsPaneProps = {
   onToggleRoutine: (routine: BotRoutine, isEnabled: boolean) => void
 }
 
-type DetailsTab = 'activity' | 'library' | 'outline'
+type DetailsTab = 'activity' | 'library' | 'tasks' | 'outline'
 type LibraryFilter = 'all' | 'media' | 'file'
 
 type MemoryRow = {
@@ -54,6 +56,7 @@ type MemoryRow = {
 const TABS: Array<{ value: DetailsTab; label: string }> = [
   { value: 'activity', label: '活动' },
   { value: 'library', label: '资料库' },
+  { value: 'tasks', label: '任务' },
   { value: 'outline', label: '大纲' },
 ]
 
@@ -203,6 +206,7 @@ export function BotDetailsPane({
   theme,
   routines,
   transcript,
+  taskRevision,
   onClose,
   onEditProfile,
   onEditRoutine,
@@ -397,6 +401,9 @@ export function BotDetailsPane({
 
           <div className="bot-profile-panel" hidden={tab !== 'outline'} id={panelId('outline')} role="tabpanel" aria-labelledby={tabId('outline')}>
             {tab === 'outline' ? <BotConversationOutline transcript={transcript} onSelect={onShowEntry} /> : null}
+          </div>
+          <div className="bot-profile-panel" hidden={tab !== 'tasks'} id={panelId('tasks')} role="tabpanel" aria-labelledby={tabId('tasks')}>
+            {tab === 'tasks' ? <BotTaskPanel botId={bot.id} revision={taskRevision} /> : null}
           </div>
 
           <div className="bot-profile-panel space-y-5" id={panelId('activity')} hidden={tab !== 'activity'} role="tabpanel" aria-labelledby={tabId('activity')}>

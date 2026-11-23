@@ -313,11 +313,23 @@ export async function clearBotAgentMemories(agentId: string): Promise<void> {
   await request('clearAgentMemories', { id: agentId }, { timeoutMs: 20_000 })
 }
 
-export async function getBotAgentAutomations(agentId: string): Promise<WorkHostAutomation[]> {
-  const result = await request<unknown>('getAgentAutomations', { id: agentId }, { timeoutMs: 20_000 })
+export async function getBotAgentAutomations(agentId: string, signal?: AbortSignal): Promise<WorkHostAutomation[]> {
+  const result = await request<unknown>('getAgentAutomations', { id: agentId }, { timeoutMs: 20_000, signal })
   return Array.isArray(result)
     ? result.filter((entry): entry is WorkHostAutomation => Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry))
     : []
+}
+
+export function getBotAsyncTasks(agentId: string, signal?: AbortSignal) {
+  return request<unknown>('getAsyncTasks', { id: agentId }, { timeoutMs: 20_000, signal })
+}
+
+export function getBotSubagents(agentId: string, signal?: AbortSignal) {
+  return request<{ subagentId?: string }[]>('getSubagents', { id: agentId }, { timeoutMs: 20_000, signal })
+}
+
+export function getBotSubagentOutline(subagentId: string, signal?: AbortSignal) {
+  return request<unknown>('getConversationOutline', { id: subagentId }, { timeoutMs: 20_000, signal })
 }
 
 export async function createBotAgentAutomation(
@@ -416,8 +428,8 @@ export interface WorkHostInspirationState {
   usage: { dayKey: string; usd: number; tokens: number; runs: number }
 }
 
-export async function getBotInspiration(agentId: string): Promise<WorkHostInspirationState | null> {
-  const result = await request<WorkHostInspirationState | null>('getInspirationState', { id: agentId }, { timeoutMs: 20_000 })
+export async function getBotInspiration(agentId: string, signal?: AbortSignal): Promise<WorkHostInspirationState | null> {
+  const result = await request<WorkHostInspirationState | null>('getInspirationState', { id: agentId }, { timeoutMs: 20_000, signal })
   return result && typeof result === 'object' ? result : null
 }
 

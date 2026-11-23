@@ -278,7 +278,10 @@ export class TranscriptManager {
   }
 
   getInspirationState(agentId: string): any {
-    return this.inspirationRuntime?.state?.(agentId) ?? null;
+    const state = this.inspirationRuntime?.state?.(agentId);
+    if (state == null) return null;
+    const activeRun = this.inspirationRuntime.activeRun?.(agentId);
+    return activeRun ? { ...state, activeRun } : state;
   }
 
   setInspirationConfig(agentId: string, config: unknown): any {

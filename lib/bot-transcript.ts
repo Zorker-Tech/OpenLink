@@ -21,6 +21,7 @@ export type BotPendingBeat = PendingBeat & {
 export type BotStreamUpdate =
   | { type: 'pending'; pending: BotPendingBeat | null }
   | { type: 'management'; routines: boolean }
+  | { type: 'tasks-changed' }
   | { type: 'avatar-state'; state: string | null }
   | { type: 'title'; title: string }
   | { type: 'entry'; entry: BotTranscriptEntry }

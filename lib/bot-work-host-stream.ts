@@ -109,6 +109,7 @@ export function botUpdatesFromWorkHostFrame(frame: unknown): BotStreamUpdate[] {
   const channel = typeof record.channel === 'string' ? record.channel : ''
   const payload = recordOf(record.payload)
   if (payload === null) return []
+  if (channel === 'subagents' || channel === 'async-tasks' || channel === 'automations') return [{ type: 'tasks-changed' }]
 
   if (channel === 'agent-upserted') {
     const agent = recordOf(payload.agent)

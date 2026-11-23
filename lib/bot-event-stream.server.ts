@@ -4,7 +4,7 @@ import { botUpdatesFromWorkHostFrame } from '@/lib/bot-work-host-stream'
 import { workHostConfig } from '@/lib/work-host-client.server'
 
 const encoder = new TextEncoder()
-const FORWARDED_CHANNELS = new Set(['transcript', 'outline', 'bot-turn', 'tray', 'agent-upserted'])
+const FORWARDED_CHANNELS = new Set(['transcript', 'outline', 'bot-turn', 'tray', 'agent-upserted', 'subagents', 'async-tasks', 'automations'])
 const HEARTBEAT_MS = 15_000
 
 function recordOf(value: unknown): Record<string, unknown> | null {
@@ -20,6 +20,7 @@ function agentIdFromFrame(frame: unknown): string | null {
   if (!payload || (record.channel === 'bot-turn' && payload.groupMember === true)) return null
   const sender = record.channel === 'agent-upserted' ? recordOf(payload.agent)?.id
     : record.channel === 'tray' ? recordOf(payload.tray)?.agentId
+    : record.channel === 'subagents' || record.channel === 'async-tasks' ? payload.parentAgentId
     : payload.agentId
   return typeof sender === 'string' ? sender : null
 }
@@ -35,7 +36,7 @@ export async function proxyBotEvents(
   const lifetime = new AbortController()
   let upstream: Response
   try {
-    upstream = await fetch(`${config.baseUrl}/events?channels=transcript,outline,bot-turn,tray,agent-upserted`, {
+    upstream = await fetch(`${config.baseUrl}/events?channels=${[...FORWARDED_CHANNELS].join(',')}`, {
       headers: {
         Authorization: `Bearer ${config.apiToken}`,
         Accept: 'text/event-stream',

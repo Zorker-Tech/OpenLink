@@ -26,6 +26,8 @@ const workspaceId = '88888888-8888-4888-8888-888888888888'
 const botId = '11111111-1111-4111-8111-111111111111'
 const assistantText = 'Hello from the Bot worker'
 const proactiveText = 'The fixture has a documented rollback check, but no matching test.'
+let releaseProactive
+const proactiveGate = new Promise(resolve => { releaseProactive = resolve })
 const firstReplyText = 'Hi! What would you like to work on?'
 const genericReplyPrompt = 'Reply without a useful quick result'
 const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late'
@@ -398,6 +400,7 @@ const substrate = createServer((request, response) => {
       }
       if (body.message.startsWith('[inspiration]')) {
         assert(body.management === true, 'Proactive turns do not have the management tool')
+        await proactiveGate
         response.write(`${JSON.stringify({ type: 'openlink_bot_management', id: 'proactive-tool-call', parameters: {
           action: 'create_routine', name: 'Rollback review', schedule: '0 9 * * 1-5', prompt: 'Review the current rollback checks.', isEnabled: false,
         } })}\n`)
@@ -844,13 +847,20 @@ try {
   observationAt = Date.now() - 6_000
   const deadline = Date.now() + 45_000
   let reviewed
+  let observedActiveRun = false
   while (Date.now() < deadline) {
     const state = await request(baseUrl, 'getInspirationState', { id: agentId })
+    if (typeof state?.activeRun?.startedAtMs === 'number') {
+      observedActiveRun = true
+      releaseProactive()
+    }
     reviewed = state?.ledger?.find(entry => entry.trigger === 'event')
     if (reviewed) break
     await delay(500)
   }
   assert(reviewed?.outcome === 'acted' && reviewed.messageCount === 1, 'An observed file did not trigger a delivered background result')
+  assert(observedActiveRun, 'The in-progress proactive run was not reported')
+  assert(!(await request(baseUrl, 'getInspirationState', { id: agentId })).activeRun, 'The completed run is still marked active')
   assert(proactiveManagementResolved, 'The background turn could not create a routine through its management tool')
   const persisted = await request(baseUrl, 'getAgentTranscript', { id: agentId })
   assert(persisted.some(entry => entry.kind === 'send-message' && entry.message?.content === proactiveText), 'The proactive result was not saved to the conversation')
@@ -899,6 +909,7 @@ try {
   resolveForm()
   resolveAttachment()
   resolveMeetingRead()
+  releaseProactive()
   if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
   await Promise.race([
     new Promise((resolve) => child.once('exit', resolve)),

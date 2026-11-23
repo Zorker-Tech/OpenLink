@@ -171,7 +171,7 @@ export class InspirationRuntime {
   readonly #timeZone: () => string | undefined;
   readonly #tickMs: number;
   readonly #logger: Pick<Console, "info" | "warn" | "error">;
-  readonly #firing = new Set<string>();
+  readonly #firing = new Map<string, number>();
   readonly #waking = new Set<string>();
   #timer: ReturnType<typeof setInterval> | undefined;
   #started = false;
@@ -219,6 +219,11 @@ export class InspirationRuntime {
     const next = { ...state, nextFireAt };
     this.#store.write(next);
     return next;
+  }
+
+  activeRun(agentId: string): { startedAtMs: number } | undefined {
+    const startedAtMs = this.#firing.get(agentId);
+    return startedAtMs === undefined ? undefined : { startedAtMs };
   }
 
   configure(agentId: string, patch: Partial<InspirationConfig>): InspirationState {
@@ -420,7 +425,6 @@ export class InspirationRuntime {
     trigger: InspirationTrigger,
   ): Promise<InspirationRunResult> {
     if (this.#firing.has(agentId)) return { decision: 'skipped', detail: 'already firing' };
-    this.#firing.add(agentId);
     const timeZone = this.#timeZone();
     const initial = this.state(agentId);
     const observations = trigger === 'event' ? initial.observations.filter(({ observedAt }) => observedAt >= this.#now() - OBSERVATION_MAX_AGE_MS) : [];
@@ -464,6 +468,7 @@ export class InspirationRuntime {
         ...(record.outcome === undefined ? {} : { outcome: record.outcome }),
       };
     };
+    this.#firing.set(agentId, this.#now());
     try {
       if (trigger === 'event' && !observations.length) {
         return finish({ decision: 'skipped', detail: 'no current observations' });
