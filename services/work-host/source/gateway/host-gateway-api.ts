@@ -11,6 +11,7 @@ import {
 } from "../shared/rpc/coordinator.ts";
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
+import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
 import { readSlateGroupConfig } from "../host/groups/group-store.ts";
 import { resolveSlateAgentDir } from "../host/storage/agent-paths.ts";
@@ -177,8 +178,11 @@ export function createHostGatewayApi(
 
   return {
     getTranscript: () => call(transcript, "ensureLoaded")(),
-    getAgentTranscript: (args: any) =>
-      call(transcript, "getAgentTranscript")(args.id),
+    getAgentTranscript: async (args: any) => {
+      const entries = await call(transcript, "getAgentTranscript")(args.id);
+      return typeof transcript.projectGroupQuestions === 'function'
+        ? transcript.projectGroupQuestions(args.id, entries) : entries;
+    },
     getAgentTranscriptPage: (args: any) =>
       call(transcript, "getAgentTranscriptPage")(args.id, args),
     getAgentTranscriptWindow: (args: unknown) => {
@@ -186,8 +190,11 @@ export function createHostGatewayApi(
       if (request == null) throw new Error("Malformed getAgentTranscriptWindow request");
       return call(transcript, "getAgentTranscriptWindow")(request.id, args);
     },
-    getAgentTranscriptTail: (args: any) =>
-      call(transcript, "getAgentTranscriptTail")(args.id, args),
+    getAgentTranscriptTail: (args: any) => {
+      const tail = call(transcript, "getAgentTranscriptTail")(args.id, args);
+      return typeof transcript.projectGroupQuestions === 'function'
+        ? { ...tail, entries: transcript.projectGroupQuestions(args.id, tail.entries) } : tail;
+    },
     getAgentThread: (args: unknown) => {
       const request = parseCoordinatorAgentThreadRequest(args);
       if (request == null) throw new Error("Malformed getAgentThread request");
@@ -790,6 +797,11 @@ export function createHostGatewayApi(
     },
     respondBotExtensionUi: (args: any) => {
       if (ports.botRuntime == null) throw new Error("Bot runtime is unavailable");
+      if (args?.group === true) {
+        const memberId = call(transcript, 'groupQuestionMember')(args.agentId, args.id);
+        if (!memberId) throw new BotSubstrateError('This question is no longer available', 410, 'BOT_QUESTION_EXPIRED', false);
+        return ports.botRuntime.respondExtensionUi({ ...args, agentId: memberId }, true);
+      }
       return ports.botRuntime.respondExtensionUi(args);
     },
     configureBotConnectors: (args: unknown) => {

@@ -215,11 +215,11 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     const attachments = groupMember ? await groupAttachments?.read() : await prepareBotWorkerAttachments(binding.agentId, context.runOptions);
     const groupFiles = groupAttachments?.available() === true;
     const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
-      + (groupFiles ? ' Use SendFile for a file the user asks to share with this group.' : '');
+      + (groupFiles ? ' Use SendFile for files the user asks to share. Use AskUser directly for a question that needs the user’s answer. Keep answers private unless the user asks you to share them.' : '');
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
       ...((!groupMember || groupFiles) && attachments?.length ? { attachments } : {}),
-      ...(groupFiles ? { groupFiles: true } : {}),
+      ...(groupFiles ? { groupFiles: true, groupQuestions: true } : {}),
       ...(options.manageBot ? { management: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 2_047 - groupDelivery.length) ?? ''}\n${groupDelivery}` }
@@ -352,10 +352,12 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
           continue;
         }
         if (type === "extension_ui_request") {
-          emitExtensionUiCard(event, emit, now, context.runOptions.ackToken, emitGateway);
+          if (!groupMember || (groupAttachments?.available() && event.groupQuestion === true && event.method !== 'vault-login')) {
+            emitExtensionUiCard(event, emit, now, context.runOptions.ackToken, emitGateway);
+          }
           continue;
         }
-        if (type === "openlink_confirmation_resolved" && !groupMember && typeof event.id === "string") {
+        if (type === "openlink_confirmation_resolved" && (!groupMember || groupAttachments) && typeof event.id === "string") {
           emit({ type: "bot-question-resolved", id: event.id, timestampMs: now() });
           continue;
         }

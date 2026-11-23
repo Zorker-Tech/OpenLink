@@ -411,6 +411,38 @@ describe("running a room's turn", () => {
     assert.deepEqual(turn.readHistory().map(entry => entry.id), ["prior-input", "prior-answer", "file-one", "file-two"]);
   });
 
+  it("closes a group question when the member exits and projects orphaned questions as closed", async () => {
+    const dirs = agentsDir();
+    const groupDir = dirs.group("group", ["member"]);
+    writeSlateGroupConfig(groupDir, { version: GROUP_CONFIG_VERSION, memberIds: ["member"], externalId: "workspace-group" });
+    const memberDir = dirs.plain("member", { name: "Ada" });
+    const member = { id: "member", name: "Ada", description: "" };
+    const room = fakeSession("group", groupDir);
+    const world1 = world({ directories: { group: groupDir, member: memberDir } });
+    const reopened = new GroupChatGlue(world1.tm as never);
+    let observed = false;
+    world1.tm.execution.createGroupMemberRunner = (_session, hooks, overrides) => ({
+      hooks, overrides,
+      run: async () => {
+        (hooks as { transport: { onUpdate(update: unknown): void } }).transport.onUpdate({
+          type: "send-message",
+          message: { type: "widget", widget: { kind: "bot-question", id: "question", method: "input", title: "What should we name it?" } },
+          timestampMs: 10,
+        });
+        const entries = room.db.getTranscriptEntries() as never[];
+        assert.equal(world1.glue.groupQuestionMember("group", "question"), "member");
+        assert.equal(world1.glue.projectGroupQuestions("group", entries)[0]?.widgetDismissed, undefined);
+        assert.equal(reopened.projectGroupQuestions("group", entries)[0]?.widgetDismissed, true);
+        observed = true;
+        throw new Error("Worker disconnected");
+      },
+    });
+    await world1.glue.runGroupMemberTurn(room, { member, systemPrompt: "s", prompt: "p" }, () => true);
+    assert.equal(observed, true);
+    assert.equal(world1.glue.groupQuestionMember("group", "question"), null);
+    assert.deepEqual(room.db.getTranscriptEntries().at(-1)?.event, { type: "confirmation-resolved", extensionUiId: "question" });
+  });
+
   it("keeps a member’s private draft out of the room and collects only its explicit reply", async () => {
     const dirs = agentsDir();
     const groupDir = dirs.group("group-1", ["member-1"]);

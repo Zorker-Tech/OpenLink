@@ -541,7 +541,7 @@ export class TranscriptManager {
 const domainDelegations: Readonly<Record<string, readonly string[]>> = {
   roster: ["listAgents", "countAgentsOnDisk", "isAgentCapReached", "searchAgents", "searchMedia", "listAgentsSync", "subscribeAgents", "subscribeAgentUpserted", "subscribeProfileChanged", "getAgentDisplayProfile", "subscribe", "subscribeOutline", "subscribeSubagents", "subscribeAsyncTasks", "subscribeClientSideToolV2", "getSubagents", "getAsyncTasks", "getConversationOutline"],
   agentLifecycle: ["createAgent", "createBackgroundAgent", "kickstartAgent", "requestDiskSaverAudit", "cloneAgent", "deleteAgent", "deleteAgents", "updateAgent", "setAgentUnread", "setAgentNotifyOnUpdates", "setAgentHiddenFromSidebar", "setAgentAvatarBytes", "getAgentAvatar"],
-  groupChat: ["createGroup", "setGroupMembers"],
+  groupChat: ["createGroup", "setGroupMembers", "groupQuestionMember", "projectGroupQuestions"],
   sharedRooms: ["postToGroup", "findRoomAgentId", "listRoomAgentIds", "getSharedRoomIdForAgent", "ensureHostedSharedRoom", "ensureMirrorRoom", "markMirrorRoomRevoked", "appendSharedRoomActivityNotice", "appendMirrorRoomEntry", "restampRoomEntry", "postSharedRoomGuestMessage", "runRemoteRequestedMemberTurn"],
   backgroundWakes: ["wakeForInbound", "sendToAgent", "broadcastToAgents", "emitTimelineEvent", "hasRunningBackgroundShellWork"],
   pendingWakes: ["rearmPendingWakes"],

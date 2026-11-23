@@ -226,10 +226,11 @@ export async function releaseBotSubstrate(input: {
 export async function respondBotWorkerExtensionUi(
   binding: BotRuntimeBinding,
   response: { readonly id: string; readonly confirmed?: boolean; readonly value?: string; readonly cancelled?: true; readonly vaultSaved?: true },
+  groupMember = false,
 ): Promise<void> {
   let result: Response;
   try {
-    result = await fetch(`${binding.workerUrl}/v1/extension-ui-response`, {
+    result = await fetch(`${binding.workerUrl}/v1/${groupMember ? 'group/' : ''}extension-ui-response`, {
       method: "POST",
       headers: { ...binding.workerHeaders, "Content-Type": "application/json" },
       body: JSON.stringify(response),

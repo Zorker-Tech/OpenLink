@@ -108,6 +108,7 @@ export type ConfirmationEntry = {
   kind: 'confirmation'
   id: string
   timestampMs: number
+  author?: { id: string; name: string }
   confirmation: {
     id: string
     title: string

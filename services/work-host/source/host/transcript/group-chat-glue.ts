@@ -4,6 +4,7 @@
  * reach its members and what they have said, runs each groupMember's turn with its own persona and stream, and answers for the
  * members that stream on someone else's host. */
 import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 
 import { SLATE_DEFAULT_AGENT_NAME } from "../../shared/agents/agents.ts";
@@ -65,11 +66,45 @@ export class SlateGroupCreateError extends Error {}
 
 type LiveSession = any;
 
+function groupQuestionId(message: any): string | null {
+  const widget = message?.widget;
+  return message?.type === 'widget' && widget?.kind === 'bot-question'
+    && ['confirm', 'select', 'input', 'editor', 'form'].includes(widget.method)
+    && typeof widget.id === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(widget.id)
+    ? widget.id : null;
+}
+
 export class GroupChatGlue {
   readonly dmPreemptedGroupMemberIds = new Set<string>();
   readonly remoteTurnMemberIdsByRoom = new Map<string, string>();
+  private readonly pendingGroupQuestions = new Map<string, { roomId: string; memberId: string; available: () => boolean }>();
 
   constructor(readonly tm: TranscriptManagerLike) {}
+
+  groupQuestionMember(roomId: string, questionId: string): string | null {
+    const question = this.pendingGroupQuestions.get(questionId);
+    return question?.roomId === roomId && question.available() ? question.memberId : null;
+  }
+
+  projectGroupQuestions(roomId: string, entries: TranscriptEntry[]): TranscriptEntry[] {
+    if (!entries.some(entry => entry.groupBotQuestion === true)) return entries;
+    return entries.map(entry => {
+      const id = entry.groupBotQuestion === true ? groupQuestionId(entry.message) : null;
+      return id && !this.groupQuestionMember(roomId, id) ? { ...entry, widgetDismissed: true } : entry;
+    });
+  }
+
+  private closeGroupQuestion(room: LiveSession, questionId: string, timestampMs = Date.now()): void {
+    if (this.pendingGroupQuestions.get(questionId)?.roomId !== room.id) return;
+    this.pendingGroupQuestions.delete(questionId);
+    const marker = createHash('sha256').update(questionId).digest('hex').slice(0, 32);
+    this.writeGroupEntry(room, {
+      id: `confirmation-resolved-${marker}`,
+      kind: 'event',
+      event: { type: 'confirmation-resolved', extensionUiId: questionId },
+      timestampMs,
+    });
+  }
 
 
   /** A session's transcriptEntries, read from the open transcript or from its own database. */
@@ -351,7 +386,7 @@ export class GroupChatGlue {
       },
       runMemberTurn: async (turnRequest) => {
         const { member } = turnRequest;
-        const progress = (phase: 'reading' | 'working' | 'speaking' | 'idle') =>
+        const progress = (phase: 'reading' | 'working' | 'speaking' | 'waiting' | 'idle') =>
           this.tm.roster.emit({ type: 'group-member', epoch, phase, member: { id: member.id, name: member.name } }, session.id);
         progress('reading');
         try {
@@ -406,7 +441,7 @@ export class GroupChatGlue {
     traceCtx?: unknown,
     lane = "background",
     requestSource?: string,
-    progress?: (phase: 'working' | 'speaking') => void,
+    progress?: (phase: 'working' | 'speaking' | 'waiting') => void,
     replyToEntryId?: string,
   ): Promise<GroupMemberReply[]> {
     if (isRemoteAgentId(turnRequest.member.id)) {
@@ -440,25 +475,27 @@ export class GroupChatGlue {
     const groupConfig = readSlateGroupConfig(groupDir);
     const requiresBotRuntime = groupConfig?.externalId != null;
     const maxReplies = effective.maxReplies ?? GROUP_MAX_MESSAGES_PER_TURN;
-    const memberCanUseFiles = () => {
+    const memberIsInCurrentGroup = () => {
       if (!isRoomTurnCurrent()) return false;
       const config = readSlateGroupConfig(groupDir);
       return isBotAttachmentGroup(config) && config.memberIds.includes(memberRoom.id);
     };
     const groupAttachments: BotGroupAttachmentAccess | undefined = isBotAttachmentGroup(groupConfig) ? {
       roomId: groupRoom.id,
-      available: memberCanUseFiles,
-      canSend: () => memberCanUseFiles() && sentMessages.length < maxReplies,
+      available: memberIsInCurrentGroup,
+      canSend: () => memberIsInCurrentGroup() && sentMessages.length < maxReplies,
       read: async () => {
         const ids = new Set(effective.attachmentEntryIds);
         if (replyToEntryId) ids.add(replyToEntryId);
-        if (!ids.size || !memberCanUseFiles()) return [];
+        if (!ids.size || !memberIsInCurrentGroup()) return [];
         const entries = this.entriesFor(groupRoom).filter(entry => ids.has(entry.id) && botAttachmentReference(entry));
         const files = await prepareBotGroupAttachments(groupRoom.id, entries);
-        return memberCanUseFiles() ? files : [];
+        return memberIsInCurrentGroup() ? files : [];
       },
     } : undefined;
     let lastReactionApplied = false;
+    let questionPresented = false;
+    const pendingQuestionIds = new Set<string>();
     let trackActivity = createGroupMemberActivityTracker();
     const memberTransport = {
       onUpdate: (update: any) => {
@@ -466,6 +503,11 @@ export class GroupChatGlue {
           memberRoom.id,
           trackActivity(update),
         );
+        if (update.type === 'bot-question-resolved' && pendingQuestionIds.delete(update.id)) {
+          this.closeGroupQuestion(groupRoom, update.id, update.timestampMs);
+          progress?.(pendingQuestionIds.size ? 'waiting' : 'working');
+          return;
+        }
         if (!isRoomTurnCurrent()) return;
         if (update.type === "react-to-message") {
           lastReactionApplied = this.applyGroupMemberReaction(
@@ -475,9 +517,27 @@ export class GroupChatGlue {
           );
           return;
         }
-        if (update.type === 'tool-call' && update.status === 'pending') progress?.('working');
-        if (update.type !== 'send-message' || sentMessages.length >= maxReplies) return;
+        if (update.type === 'tool-call' && update.status === 'pending' && !pendingQuestionIds.size) progress?.('working');
+        if (update.type !== 'send-message') return;
         const message = update.message;
+        const questionId = groupAttachments && groupQuestionId(message);
+        if (questionId && memberIsInCurrentGroup() && !this.pendingGroupQuestions.has(questionId)) {
+          const { id, name } = effective.member;
+          this.pendingGroupQuestions.set(questionId, { roomId: groupRoom.id, memberId: id, available: memberIsInCurrentGroup });
+          pendingQuestionIds.add(questionId);
+          questionPresented = true;
+          this.writeGroupEntry(groupRoom, {
+            kind: 'send-message',
+            id: allocateTranscriptEntryId(this.entriesFor(groupRoom), 'send-message'),
+            message,
+            author: { id, name },
+            groupBotQuestion: true,
+            timestampMs: update.timestampMs,
+          });
+          progress?.('waiting');
+          return;
+        }
+        if (sentMessages.length >= maxReplies) return;
         if (message?.type === 'text' && typeof message.content === 'string'
           && !isPassContent(message.content) && !isSilentBotReply(message.content)) sentMessages.push(message.content);
         else if (groupAttachments?.canSend() && message?.type === 'attachment'
@@ -558,6 +618,8 @@ export class GroupChatGlue {
           } catch {
             // A failed groupMember turn is a pass, not a room-wide failure.
           } finally {
+            for (const questionId of pendingQuestionIds) this.closeGroupQuestion(groupRoom, questionId);
+            pendingQuestionIds.clear();
             if (
               this.tm.runnerRegistry.activeGroupMemberRunners.get(
                 memberRoom.id,
@@ -577,6 +639,7 @@ export class GroupChatGlue {
       if (
         !wasPreempted ||
         sentMessages.length > 0 ||
+        questionPresented ||
         lastReactionApplied ||
         tryNumber >= 3 ||
         !isRoomTurnCurrent()

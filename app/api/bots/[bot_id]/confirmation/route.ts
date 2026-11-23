@@ -71,8 +71,10 @@ export async function POST(
   // The worker has accepted the answer. Record the resolution so a reopened
   // Bot does not show the same question; a failed marker is not a reason to
   // report the answer as failed.
-  await appendBotConfirmationResolved(supabase, user.id, bot, body.id).catch((error) => {
-    console.error('[openlink-bots] Bot confirmation resolution could not be recorded', error)
-  })
+  if (bot.kind === 'bot') {
+    await appendBotConfirmationResolved(supabase, user.id, bot, body.id).catch((error) => {
+      console.error('[openlink-bots] Bot confirmation resolution could not be recorded', error)
+    })
+  }
   return Response.json({ ok: true }, { status: 202, headers: { 'Cache-Control': 'no-store' } })
 }

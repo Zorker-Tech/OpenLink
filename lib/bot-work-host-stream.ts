@@ -66,7 +66,7 @@ export function botRailActivityFromWorkHostFrame(value: unknown): { agentId: str
   if (payload.type === 'group-member') {
     const member = recordOf(payload.member)
     const phase = payload.phase
-    if (typeof member?.id === 'string' && (phase === 'reading' || phase === 'working' || phase === 'speaking' || phase === 'idle')) {
+    if (typeof member?.id === 'string' && (phase === 'reading' || phase === 'working' || phase === 'speaking' || phase === 'waiting' || phase === 'idle')) {
       return { agentId, memberId: member.id, state: phase === 'speaking' ? 'sending' : phase === 'idle' ? 'working' : phase }
     }
   }
@@ -130,8 +130,8 @@ export function botUpdatesFromWorkHostFrame(frame: unknown): BotStreamUpdate[] {
       const member = recordOf(payload.member)
       const phase = payload.phase
       if (phase === 'idle') return [{ type: 'pending', pending: { label: 'Group discussion', showLabel: true, state: 'working', groupEpoch: payload.epoch } }]
-      if (typeof member?.id !== 'string' || typeof member.name !== 'string' || (phase !== 'reading' && phase !== 'working' && phase !== 'speaking')) return []
-      const activity = phase === 'reading' ? 'Reading' : phase === 'speaking' ? 'Replying' : 'Working'
+      if (typeof member?.id !== 'string' || typeof member.name !== 'string' || (phase !== 'reading' && phase !== 'working' && phase !== 'speaking' && phase !== 'waiting')) return []
+      const activity = phase === 'reading' ? 'Reading' : phase === 'speaking' ? 'Replying' : phase === 'waiting' ? 'Waiting for your answer' : 'Working'
       return [{ type: 'pending', pending: { label: `${member.name} · ${activity}`, showLabel: true, state: phase === 'speaking' ? 'sending' : phase, groupEpoch: payload.epoch,
         groupMember: { id: member.id, name: member.name, phase } } }]
     }

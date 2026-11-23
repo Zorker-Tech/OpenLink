@@ -24,7 +24,7 @@ export interface BotRuntimeGateway {
   ensure(args: unknown): Promise<Record<string, unknown>>;
   status(args: unknown): Promise<Record<string, unknown>>;
   release(args: unknown): Promise<Record<string, unknown>>;
-  respondExtensionUi(args: unknown): Promise<Record<string, unknown>>;
+  respondExtensionUi(args: unknown, groupMember?: boolean): Promise<Record<string, unknown>>;
   readBinding(agentId: string): BotRuntimeBinding | null;
 }
 
@@ -108,7 +108,7 @@ export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): B
       return { ok: true, released: await provider.release(textOf(body, "agentId")) };
     },
 
-    async respondExtensionUi(args: unknown) {
+    async respondExtensionUi(args: unknown, groupMember = false) {
       const body = recordOf(args, "Bot extension response");
       const agentId = textOf(body, "agentId");
       const binding = provider.readBinding(agentId);
@@ -125,7 +125,7 @@ export function createBotRuntimeGatewayWithProvider(provider: BotBoxProvider): B
         ...(confirmed === undefined ? {} : { confirmed }),
         ...(value === undefined ? {} : { value }),
         ...(cancelled === true ? { cancelled: true as const } : {}),
-      });
+      }, groupMember);
       return { ok: true };
     },
 

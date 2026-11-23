@@ -540,6 +540,7 @@ export async function releaseBotBox(agentId: string): Promise<void> {
 export async function respondBotExtensionUi(input: {
   agentId: string
   id: string
+  group?: true
   confirmed?: boolean
   value?: string
   cancelled?: true

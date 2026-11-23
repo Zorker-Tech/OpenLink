@@ -14,7 +14,7 @@ export type BotTranscriptEntry = Extract<
 
 export type BotPendingBeat = PendingBeat & {
   groupEpoch?: number
-  groupMember?: { id: string; name: string; phase: 'reading' | 'working' | 'speaking' }
+  groupMember?: { id: string; name: string; phase: 'reading' | 'working' | 'speaking' | 'waiting' }
 }
 
 export type BotStreamUpdate =
@@ -331,10 +331,12 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
       const question = parseBotQuestionWidget(widget)
       if (!question) return null
       const { confirmationKind: _kind, ...confirmation } = question
+      const author = messageAuthor(entry.author)
       return {
         kind: 'confirmation',
         id,
         timestampMs: at,
+        ...(author ? { author } : {}),
         confirmation: {
           ...confirmation,
           status: entry.respondedValue != null || entry.widgetSkipped === true || entry.widgetDismissed === true ? 'answered' : 'pending',
@@ -455,6 +457,8 @@ export function toWorkHostEntry(entry: BotTranscriptEntry): Record<string, unkno
     return {
       id,
       kind: 'send-message',
+      ...(entry.author ? { author: entry.author } : {}),
+      ...(entry.confirmation.status === 'answered' ? { widgetDismissed: true } : {}),
       message: {
         type: 'widget',
         widget: {

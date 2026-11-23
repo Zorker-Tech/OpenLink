@@ -102,6 +102,23 @@ export function AppTranscript({
   const dateTime = locale && createTimelineTimeFormatter(locale, day, Date.now())
   const rows = useMemo(() => foldTimeline(entries, day, unreadAfter), [entries, day, unreadAfter])
 
+  const renderMemberEntry = (content: ReactNode, author: { id: string; name: string } | undefined, position: MessageBubbleProps['groupPosition'] = 'single') => {
+    if (!session.isGroup || !author?.name) return content
+    const startsRun = position === 'single' || position === 'start'
+    const endsRun = position === 'single' || position === 'end'
+    return (
+      <div className="zbd-app-author-run">
+        <div className="zbd-app-author-gutter">
+          {endsRun ? renderGroupAvatar?.(author) ?? <span aria-hidden="true" className="zbd-app-author-fallback">{Array.from(author.name)[0]}</span> : null}
+        </div>
+        <div className="zbd-app-author-messages">
+          {startsRun ? <div className="zbd-app-group-author">{renderGroupAuthor?.(author) ?? author.name}</div> : null}
+          {content}
+        </div>
+      </div>
+    )
+  }
+
   const renderEntry = (entry: TranscriptEntry, groupPosition: MessageBubbleProps['groupPosition']) => {
     switch (entry.kind) {
       case 'system':
@@ -111,7 +128,7 @@ export function AppTranscript({
       case 'activity':
         return <ActivityCard entry={entry} />
       case 'confirmation':
-        return renderConfirmation ? renderConfirmation(entry) : <ConfirmationCard entry={entry} />
+        return renderMemberEntry(renderConfirmation ? renderConfirmation(entry) : <ConfirmationCard entry={entry} />, entry.author)
       case 'agent-message':
       case 'user-message': {
         const author = session.isGroup && entry.kind === 'agent-message' ? entry.author : undefined
@@ -132,20 +149,7 @@ export function AppTranscript({
             />
           </>
         )
-        if (!author?.name) return message
-        const startsRun = groupPosition === 'single' || groupPosition === 'start'
-        const endsRun = groupPosition === 'single' || groupPosition === 'end'
-        return (
-          <div className="zbd-app-author-run">
-            <div className="zbd-app-author-gutter">
-              {endsRun ? renderGroupAvatar?.(author) ?? <span aria-hidden="true" className="zbd-app-author-fallback">{Array.from(author.name)[0]}</span> : null}
-            </div>
-            <div className="zbd-app-author-messages">
-              {startsRun ? <div className="zbd-app-group-author">{renderGroupAuthor?.(author) ?? author.name}</div> : null}
-              {message}
-            </div>
-          </div>
-        )
+        return renderMemberEntry(message, author, groupPosition)
       }
     }
   }
@@ -190,7 +194,7 @@ export function AppTranscript({
 
           return (
             <div
-              className={session.isGroup && entry.kind === 'agent-message' && entry.author?.name ? 'zbd-entry zbd-app-group-entry' : 'zbd-entry'}
+              className={session.isGroup && (entry.kind === 'agent-message' || entry.kind === 'confirmation') && entry.author?.name ? 'zbd-entry zbd-app-group-entry' : 'zbd-entry'}
               data-entry-id={grouped.length === 1 && kind !== 'tools' ? entry.id : undefined}
               data-reply-target={grouped.length === 1 && entry.id === replyTargetId ? '' : undefined}
               data-has-timestamp={timestamp !== undefined ? '' : undefined}

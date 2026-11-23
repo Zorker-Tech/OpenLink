@@ -883,7 +883,7 @@ export function BotWorkspace({
       }),
       cache: 'no-store',
     })
-    if (!response.ok) {
+    if (!response.ok && response.status !== 410) {
       const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null
       throw new Error(friendlyRuntimeError(payload?.error?.message || 'CONFIRMATION_FAILED'))
     }

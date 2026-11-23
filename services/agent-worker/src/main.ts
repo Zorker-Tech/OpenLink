@@ -255,8 +255,8 @@ type WorkerPromptAttachment = {
   relativePath?: string; sizeBytes: number; sha256: string; contentBase64: string
 }
 
-async function readPrompt(request: IncomingMessage): Promise<{ message: string; attachments: WorkerPromptAttachment[]; deliveryGuidance?: string; management: boolean; connectorTools: boolean; groupFiles: boolean }> {
-  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown; groupFiles?: unknown }
+async function readPrompt(request: IncomingMessage): Promise<{ message: string; attachments: WorkerPromptAttachment[]; deliveryGuidance?: string; management: boolean; connectorTools: boolean; groupFiles: boolean; groupQuestions: boolean }> {
+  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown; groupFiles?: unknown; groupQuestions?: unknown }
   const message = typeof body.message === 'string' ? body.message.trim() : ''
   const deliveryGuidance = typeof body.deliveryGuidance === 'string' ? body.deliveryGuidance.trim() : undefined
   if (deliveryGuidance && deliveryGuidance.length > 2_048) throw new Error('deliveryGuidance is invalid')
@@ -332,7 +332,11 @@ async function readPrompt(request: IncomingMessage): Promise<{ message: string; 
     return { type: 'image' as const, mediaType, url, ...(filename ? { filename } : {}) }
   })
   if (!message && !attachments.length) throw new Error('message is invalid')
-  return { message, attachments, management: body.management === true, connectorTools: body.connectorTools === true, groupFiles: body.groupFiles === true, ...(deliveryGuidance ? { deliveryGuidance } : {}) }
+  return {
+    message, attachments, management: body.management === true, connectorTools: body.connectorTools === true,
+    groupFiles: body.groupFiles === true, groupQuestions: body.groupQuestions === true,
+    ...(deliveryGuidance ? { deliveryGuidance } : {}),
+  }
 }
 
 async function readExtensionUiResponse(request: IncomingMessage): Promise<AgentExtensionUiResponse> {
@@ -488,7 +492,12 @@ class SdkAgentRuntime {
   private gitSnapshotSignature?: string
   private turnBaseline?: GitWorkingTreeBaseline | null
 
-  constructor(private readonly worker: WorkerConfig, private readonly groupTurn = false, private readonly groupFiles = false) {}
+  constructor(
+    private readonly worker: WorkerConfig,
+    private readonly group?: { files: boolean; questions: boolean },
+  ) {}
+
+  private get groupTurn() { return this.group !== undefined }
 
   async disposeGroupTurn(): Promise<void> {
     await this.turnBaseline?.dispose().catch(() => undefined)
@@ -973,8 +982,9 @@ class SdkAgentRuntime {
     options: ExtensionUIDialogOptions | undefined,
     fallback: T,
     parse: (response: AgentExtensionUiResponse) => T,
+    useGroupQuestion = false,
   ): Promise<T> {
-    if (this.groupTurn) return Promise.resolve(fallback)
+    if (this.groupTurn && (!this.group?.questions || !useGroupQuestion)) return Promise.resolve(fallback)
     const response = this.activeResponse
     const signal = options?.signal ?? this.activeSignal
     if (!response || response.writableEnded || response.destroyed || signal?.aborted) return Promise.resolve(fallback)
@@ -1001,7 +1011,7 @@ class SdkAgentRuntime {
         resolve: (uiResponse) => finish(parse(uiResponse)),
         cancel: onAbort,
       })
-      if (!this.writeFrame({ type: 'extension_ui_request', id, ...request })) finish(fallback)
+      if (!this.writeFrame({ type: 'extension_ui_request', id, ...request, ...(this.groupTurn ? { groupQuestion: true } : {}) })) finish(fallback)
     })
   }
 
@@ -1162,7 +1172,7 @@ class SdkAgentRuntime {
       sessionManager,
       resourceLoader,
       customTools: [
-        ...(this.worker.botMode && !this.groupTurn ? [defineTool({
+        ...(this.worker.botMode && (!this.groupTurn || this.group?.questions) ? [defineTool({
           name: 'AskUser',
           label: 'Ask the user',
           description: 'Ask a question, request explicit confirmation, or collect a non-sensitive form in this conversation. Wait for the answer before dependent work. Use mode select with options, or mode form with uniquely named fields. Never request passwords, passcodes, API tokens, payment details, or other credentials with this tool.',
@@ -1170,12 +1180,13 @@ class SdkAgentRuntime {
           execute: async (_id, parameters: BotQuestionInput, signal) => {
             const question = prepareBotQuestion(parameters)
             const answer = await this.requestUi<boolean | string | Record<string, string> | null>(
-              question, { signal }, null, response => parseBotAnswer(parameters, response),
+              question, { signal }, null, response => parseBotAnswer(parameters, response), true,
             )
             const result = answer === null ? { status: 'dismissed' } : { status: 'answered', answer }
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
           },
-        }), defineTool({
+        })] : []),
+        ...(this.worker.botMode && !this.groupTurn ? [defineTool({
           name: 'RequestVaultLogin',
           label: 'Request secure login storage',
           description: 'Offer a secure card to save a website login in the user’s account vault. Ask only when the user wants to save a login. Supply the site’s HTTPS origin. The user enters the login in the card. The result reports storage status and contains no credentials.',
@@ -1192,7 +1203,7 @@ class SdkAgentRuntime {
             return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
           },
         })] : []),
-        ...(this.worker.botMode && (!this.groupTurn || this.groupFiles) ? [defineTool({
+        ...(this.worker.botMode && (!this.groupTurn || this.group?.files) ? [defineTool({
           name: 'SendFile',
           label: 'Attach a workspace file',
           description: this.groupTurn
@@ -1502,9 +1513,12 @@ const server = createServer((request, response) => {
       response.end(JSON.stringify(result))
       return
     }
-    if (request.method === 'POST' && url.pathname === '/v1/extension-ui-response') {
+    if (request.method === 'POST' && (url.pathname === '/v1/extension-ui-response' || url.pathname === '/v1/group/extension-ui-response')) {
       const uiResponse = await readExtensionUiResponse(request)
-      if (worker.agent === 'codex') {
+      if (url.pathname === '/v1/group/extension-ui-response') {
+        if (!activeGroupTurn) return response.writeHead(404).end()
+        await activeGroupTurn.resolveExtensionUi(uiResponse)
+      } else if (worker.agent === 'codex') {
         await (runtime as CodexAppServerRuntime).resolveApproval(uiResponse.id, uiResponse.confirmed === true, uiResponse.value)
       } else {
         await (runtime as SdkAgentRuntime).resolveExtensionUi(uiResponse)
@@ -1604,7 +1618,7 @@ const server = createServer((request, response) => {
       response.writeHead(404).end()
       return
     }
-    const { message, attachments, deliveryGuidance, management, connectorTools, groupFiles } = await readPrompt(request)
+    const { message, attachments, deliveryGuidance, management, connectorTools, groupFiles, groupQuestions } = await readPrompt(request)
     if (groupTurn && !(runtime instanceof SdkAgentRuntime)) throw new Error('Group turns require the Pi runtime')
     if (!groupTurn) await ensureRuntimeReady()
     if (groupTurn && activeGroupTurn) throw new Error('A group turn is already running')
@@ -1620,7 +1634,7 @@ const server = createServer((request, response) => {
     if (groupTurn) {
       // A member's group context comes from the room transcript supplied by
       // the host. Its private conversation never enters this session.
-      const groupRuntime = new SdkAgentRuntime(worker, true, groupFiles)
+      const groupRuntime = new SdkAgentRuntime(worker, { files: groupFiles, questions: groupQuestions })
       activeGroupTurn = groupRuntime
       try {
         await groupRuntime.prompt(message, response, abortController.signal, attachments, deliveryGuidance, management)

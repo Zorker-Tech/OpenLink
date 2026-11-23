@@ -7,6 +7,7 @@
  * and the Bot prompt stream together, without needing a Project VM.
  */
 import { spawn } from 'node:child_process'
+import { rejects } from 'node:assert/strict'
 import { createHmac, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -29,6 +30,13 @@ const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late
 const inactiveReplyPrompt = 'Verify a queued reply while another conversation is active'
 const formPrompt = 'Collect the project details in a form'
 const formFields = [{ id: 'project', label: 'Project', kind: 'text', required: true }]
+const groupFormPrompt = 'Ask for the group project details'
+const groupFormId = 'group-form-fixture'
+const groupFormReply = 'I can continue with the group project.'
+const groupFormAnswer = 'private group answer'
+let groupFormIssued = false
+let resolveGroupForm
+const groupFormResponse = new Promise(resolve => { resolveGroupForm = resolve })
 const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
 const groupInput = [
@@ -133,6 +141,12 @@ const substrate = createServer((request, response) => {
       resolveGroupAttachment()
       return response.writeHead(204).end()
     }
+    if (request.method === 'POST' && url.pathname === '/v1/group/extension-ui-response') {
+      const body = await readJson(request)
+      assert(body.id === groupFormId && JSON.parse(body.value).project === groupFormAnswer, 'The group answer did not reach the waiting worker')
+      resolveGroupForm()
+      return response.writeHead(204).end()
+    }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
       if (body.id === 'send-file-fixture') {
@@ -207,6 +221,14 @@ const substrate = createServer((request, response) => {
       const body = await readJson(request)
       assert(body.deliveryGuidance?.includes('participant in a group chat'), 'The isolated worker did not receive the group system prompt')
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message.includes(groupFormPrompt) && !groupFormIssued) {
+        groupFormIssued = true
+        assert(body.groupQuestions === true, 'The group member was not allowed to ask')
+        response.write(JSON.stringify({ type: 'extension_ui_request', id: groupFormId, groupQuestion: true, method: 'form', title: 'Project details', fields: formFields }) + '\n')
+        await groupFormResponse
+        response.write(JSON.stringify({ type: 'openlink_confirmation_resolved', id: groupFormId }) + '\n')
+        response.write(JSON.stringify({ type: 'send-message', message: { content: groupFormReply } }) + '\n')
+      }
       if (body.message.includes(groupInput[0].filename)) {
         assert(body.groupFiles === true, 'The group did not grant file delivery to its member')
         for (const input of groupInput) {
@@ -635,6 +657,30 @@ try {
     const download = await request(baseUrl, 'readBotAttachment', { agentId: groupAgentId, entryId: entry.id })
     assert(download?.filename === file.filename && download?.contentBase64 === file.contentBase64, 'The group attachment could not be downloaded')
   }
+
+  await request(baseUrl, 'sendPrompt', {
+    agentId: groupAgentId, prompt: groupFormPrompt, clientNonce: 'group-form-request-fixture', acceptOnly: true,
+  })
+  const groupFormDeadline = Date.now() + 8_000
+  let groupFormEntry
+  while (!groupFormEntry && Date.now() < groupFormDeadline) {
+    const tail = await request(baseUrl, 'getAgentTranscriptTail', { id: groupAgentId, limit: 120 })
+    groupFormEntry = tail.entries.find(entry => entry.message?.widget?.id === groupFormId)
+    if (!groupFormEntry) await delay(50)
+  }
+  assert(groupFormEntry?.groupBotQuestion && !groupFormEntry.widgetDismissed && [agentId, secondAgentId].includes(groupFormEntry.author?.id), 'The pending group form did not appear with its member author')
+  const answer = { group: true, id: groupFormId, value: JSON.stringify({ project: groupFormAnswer }) }
+  await rejects(request(baseUrl, 'respondBotExtensionUi', { ...answer, agentId }), /410/)
+  await request(baseUrl, 'respondBotExtensionUi', { ...answer, agentId: groupAgentId })
+  while (Date.now() < groupFormDeadline) {
+    groupEntries = await request(baseUrl, 'getAgentTranscript', { id: groupAgentId })
+    if (groupEntries.some(entry => entry.message?.content === groupFormReply)) break
+    await delay(50)
+  }
+  assert(groupEntries.some(entry => entry.message?.content === groupFormReply && entry.author?.id === groupFormEntry.author.id), 'The author did not continue after receiving the form answer')
+  assert(groupEntries.filter(entry => entry.event?.extensionUiId === groupFormId).length === 1, 'The group form did not receive exactly one resolution')
+  assert(!JSON.stringify(groupEntries).includes(groupFormAnswer), 'The group form answer leaked into the transcript')
+  await rejects(request(baseUrl, 'respondBotExtensionUi', { ...answer, agentId: groupAgentId }), /410/)
 
   const status = await request(baseUrl, 'getBotBoxStatus', { agentId })
   assert(status?.state === 'running', 'getBotBoxStatus did not report a running box')

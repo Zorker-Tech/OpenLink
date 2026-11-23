@@ -138,6 +138,7 @@ export async function respondBotConfirmation(
     await respondBotExtensionUi({
       agentId: bot.workAgentId,
       id: input.id,
+      ...(bot.kind === 'group' ? { group: true as const } : {}),
       ...response,
     })
   } catch (error) {
