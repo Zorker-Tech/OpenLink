@@ -2,6 +2,7 @@ import 'server-only'
 import type { BotAttachmentUpload } from '@/lib/bot-attachments'
 import type { VaultLogin } from '@/lib/account-vault'
 import type { BotConnectorSettings } from '@/lib/bot-connectors'
+import type { BotHistoryHit } from '../services/work-host/source/host/bot/bot-history-search.ts'
 
 export class WorkHostError extends Error {
   constructor(
@@ -473,6 +474,10 @@ export function botVoiceCall(input: Record<string, unknown>) {
 
 export function botMeeting(input: Record<string, unknown>) {
   return request<{ status: string }>('botMeeting', input, { timeoutMs: 35_000 })
+}
+
+export function searchBotHistory(agentIds: string[], query: string, signal?: AbortSignal) {
+  return request<BotHistoryHit[]>('searchBotHistory', { agentIds, query }, { timeoutMs: 10_000, signal })
 }
 
 export async function replaceBotAgentTranscriptEntries(

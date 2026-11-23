@@ -166,6 +166,7 @@ const COMMAND_NAMES = [
   "respondBotExtensionUi",
   "botVoiceCall",
   "botMeeting",
+  "searchBotHistory",
   "configureBotConnectors",
   "configureAccountVault",
   "submitBotVaultLogin",

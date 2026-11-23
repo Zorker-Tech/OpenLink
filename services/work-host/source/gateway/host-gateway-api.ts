@@ -13,6 +13,7 @@ import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
 import { createBotVoiceCalls } from "../host/bot/bot-voice-calls.ts";
 import { createBotMeetings } from "../host/bot/bot-meetings.ts";
+import { searchBotHistory } from "../host/bot/bot-history-search.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
 import { readSlateGroupConfig } from "../host/groups/group-store.ts";
@@ -189,6 +190,8 @@ export function createHostGatewayApi(
   return {
     botVoiceCall: voiceCall,
     botMeeting: meeting,
+    searchBotHistory: (args: unknown) => searchBotHistory(args, (agentId, beforeSeq) =>
+      call(transcript, "getAgentTranscriptTail")(agentId, { beforeSeq, limit: 250 })),
     getTranscript: () => call(transcript, "ensureLoaded")(),
     getAgentTranscript: async (args: any) => {
       const entries = await call(transcript, "getAgentTranscript")(args.id);

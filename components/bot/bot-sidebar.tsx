@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type Keyboard
 import type { ThemeMode } from '@/components/account-drawer'
 import { AppSidebarAccountFooter } from '@/components/app-sidebar-controls'
 import { BotConnectorsDialog } from '@/components/bot/bot-connectors-dialog'
+import { BotHistoryResults } from '@/components/bot/bot-history-results'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useOpenLinkTheme } from '@/components/ui/theme-scope'
@@ -34,6 +35,7 @@ type BotSidebarProps = {
   onNewAgent: () => void
   onPrefetch?: (sessionId: string) => void
   onSelect: (sessionId: string) => void
+  onSelectHistory: (sessionId: string, entryId: string) => void
   onThemeChange: (mode: ThemeMode) => void
   onToggle: () => void
 }
@@ -94,7 +96,7 @@ function navigateRows(event: KeyboardEvent<HTMLDivElement>) {
 
 export function BotSidebar({
   activeId, avatarUrl, botUnreadCount, bots, collapsed, email, mobileOpen, nickname,
-  rows, themeMode, workspaceSlug, onCloseMobile, onNewAgent, onPrefetch, onSelect, onThemeChange, onToggle,
+  rows, themeMode, workspaceSlug, onCloseMobile, onNewAgent, onPrefetch, onSelect, onSelectHistory, onThemeChange, onToggle,
 }: BotSidebarProps) {
   const t = useT()
   const locale = useLocale()
@@ -404,7 +406,7 @@ export function BotSidebar({
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>{t('搜索聊天')}</DialogTitle></DialogHeader>
-          <input aria-label={t('搜索聊天')} autoFocus className="bot-sidebar-dialog-input" onChange={(event) => setSearchQuery(event.target.value)} placeholder={t('搜索聊天')} type="search" value={searchQuery} />
+          <input aria-label={t('搜索聊天')} autoFocus className="bot-sidebar-dialog-input" maxLength={160} onChange={(event) => setSearchQuery(event.target.value)} placeholder={t('搜索聊天')} type="search" value={searchQuery} />
           <div className="max-h-[50vh] overflow-y-auto">
             {results.map((row) => (
               <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-[var(--app-hover)]" key={row.session.id} onClick={() => { setSearchOpen(false); select(row.session.id) }} type="button">
@@ -415,7 +417,17 @@ export function BotSidebar({
                 </span>
               </button>
             ))}
-            {!results.length ? <p className="px-3 py-6 text-center text-sm text-[var(--app-muted)]">No matching chats</p> : null}
+            {searchOpen ? <BotHistoryResults
+              workspace={workspaceSlug}
+              query={searchQuery}
+              names={new Map(rows.map(row => [row.session.id, row.name]))}
+              onSelect={(botId, entryId) => {
+                setSearchOpen(false)
+                onCloseMobile()
+                onSelectHistory(botId, entryId)
+              }}
+            /> : null}
+            {!results.length && !searchQuery.trim() ? <p className="px-3 py-6 text-center text-sm text-[var(--app-muted)]">{t('没有匹配的聊天。')}</p> : null}
           </div>
         </DialogContent>
       </Dialog>

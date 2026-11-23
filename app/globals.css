@@ -1103,7 +1103,7 @@
 .bot-workspace .zbd-bubble-user:is([data-group-position='start'], [data-group-position='middle']) {
   border-end-end-radius: 6px;
 }
-.bot-workspace .zbd-app-transcript [data-reply-target] :is(.zbd-bubble:not(:has(.bot-markdown-root)), .bot-markdown-prose, .bot-markdown-table, .bot-markdown-code, .bot-markdown-media) {
+.bot-workspace .zbd-app-transcript :is([data-reply-target], .bot-history-search-target) :is(.zbd-bubble:not(:has(.bot-markdown-root)), .bot-markdown-prose, .bot-markdown-table, .bot-markdown-code, .bot-markdown-media) {
   outline: 2px solid var(--app-foreground);
   outline-offset: 2px;
 }

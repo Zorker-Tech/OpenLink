@@ -281,6 +281,7 @@ export function BotWorkspace({
   const [systemLight, setSystemLight] = useState(false)
   const [bots, setBots] = useState<BotSummary[]>(initialBots)
   const [activeId, setActiveId] = useState(initialBot?.id ?? initialBotId ?? initialBots[0]?.id ?? '')
+  const [historyTarget, setHistoryTarget] = useState<{ botId: string; entryId: string } | null>(null)
   const [unreadBoundary, setUnreadBoundary] = useState(() => ({ id: activeId, after: unreadAfter(initialBot ?? initialBots.find(bot => bot.id === activeId)) }))
   const activeIdRef = useRef(activeId)
   const [details, setDetails] = useState<Record<string, BotDetail>>(
@@ -606,6 +607,7 @@ export function BotWorkspace({
   }, [])
 
   const selectBot = useCallback((botId: string) => {
+    setHistoryTarget(null)
     setUnreadBoundary({ id: botId, after: unreadAfter(bots.find((bot) => bot.id === botId)) })
     setActiveId(botId)
     setError(null)
@@ -622,6 +624,28 @@ export function BotWorkspace({
     markViewed(botId)
     void loadBot(botId)
   }, [bots, loadBot, markViewed])
+
+  const selectHistory = useCallback((botId: string, entryId: string) => {
+    const refresh = loadedRef.current.has(botId) && !detailsRef.current[botId]?.transcript.some(entry => entry.id === entryId)
+    selectBot(botId)
+    setHistoryTarget({ botId, entryId })
+    if (refresh) void loadBot(botId, true)
+  }, [loadBot, selectBot])
+
+  useLayoutEffect(() => {
+    if (!historyTarget || historyTarget.botId !== activeId) return
+    const target = transcriptRef.current?.querySelector(`[data-entry-id="${CSS.escape(historyTarget.entryId)}"]`)
+    if (target) {
+      followingLatestRef.current = false
+      target.scrollIntoView({ block: 'center' })
+      target.classList.add('bot-history-search-target')
+      window.setTimeout(() => target.classList.remove('bot-history-search-target'), 1_600)
+      setHistoryTarget(null)
+    } else if (!loadingDetailsRef.current.has(activeId) && (loadedRef.current.has(activeId) || detailFailures[activeId])) {
+      setError(t('无法定位此消息。'))
+      setHistoryTarget(null)
+    }
+  }, [activeId, activeDetail?.transcript, detailFailures, historyTarget, t])
 
   const applyRoutines = useCallback((botId: string, routines: BotRoutine[]) => {
     setDetails((previous) => {
@@ -1172,6 +1196,7 @@ export function BotWorkspace({
           onCloseMobile={() => setMobileOpen(false)}
           onNewAgent={() => openPalette('create')}
           onSelect={selectBot}
+          onSelectHistory={selectHistory}
           onPrefetch={(botId) => {
             const bot = bots.find(item => item.id === botId)
             if (bot) void prefetchTimeline(bot)

@@ -1418,5 +1418,12 @@
   "试听会议录音": "Preview meeting audio",
   "共享音频并录制": "Share audio and record",
   "关闭（保留已上传分段）": "Close and keep uploaded segments",
-  "保存会议": "Save meeting"
+  "保存会议": "Save meeting",
+  "消息和附件": "Messages and attachments",
+  "消息": "Message",
+  "正在搜索历史…": "Searching history…",
+  "暂时无法搜索历史。": "History search is temporarily unavailable.",
+  "没有匹配的消息或附件。": "No matching messages or attachments.",
+  "没有匹配的聊天。": "No matching chats.",
+  "无法定位此消息。": "This message could not be located."
 }

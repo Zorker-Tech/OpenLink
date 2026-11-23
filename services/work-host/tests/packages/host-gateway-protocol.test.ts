@@ -38,7 +38,7 @@ async function dispatch(table: Readonly<Record<string, unknown>>, method: string
 describe("the gateway's command table", () => {
   it("has one handler per command, and every handler calls the api it came from", () => {
     const names = Object.keys(SLATE_GATEWAY_COMMANDS);
-    assert.equal(names.length, 141);
+    assert.equal(names.length, 142);
     assert.equal(names.at(0), "getTranscript");
     assert(names.includes("configureBotConnectors"));
     assert(names.includes("receiveBotConnectorEvent"));

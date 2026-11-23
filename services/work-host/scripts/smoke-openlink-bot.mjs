@@ -877,6 +877,11 @@ try {
     if (!summarized) await delay(50)
   }
   assert(summarized, 'Meeting summary did not reach the conversation')
+  const history = await request(baseUrl, 'searchBotHistory', { agentIds: [agentId, groupAgentId], query: 'launch schedule' })
+  assert(history.some(hit => hit.agentId === agentId && hit.kind === 'attachment' && hit.entryId === 'meeting-' + meeting.meetingId + '-part-0'), 'Meeting transcription was not searchable')
+  assert(history.some(hit => hit.agentId === agentId && hit.kind === 'message' && hit.snippet.includes(meetingSummary)), 'Meeting summary was not searchable')
+  const attachments = await request(baseUrl, 'searchBotHistory', { agentIds: [groupAgentId], query: 'voice message.mp3' })
+  assert(attachments.length === 1 && attachments[0].agentId === groupAgentId && attachments[0].kind === 'attachment', 'Attachment search was not scoped to the group')
 
   const released = await request(baseUrl, 'releaseBotBox', { agentId })
   assert(released?.released === true, 'releaseBotBox did not release the binding')
