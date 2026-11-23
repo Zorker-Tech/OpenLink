@@ -140,6 +140,8 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
   emitGateway({ phase: "started" });
   let settled = false;
   const direct = !proactive && context.runOptions.hidden !== true && options.groupMember !== true;
+  const teachWorkflow = direct && context.runOptions.teachWorkflow === true;
+  let savedTeachingWorkflow: Record<string, unknown> | undefined;
   const messageId = context.runOptions.messageId;
   const first = direct && typeof messageId === 'string'
     ? await options.firstReplyContext?.(messageId, context.signal).catch(() => undefined) : undefined;
@@ -264,6 +266,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       } : {}),
       ...(groupFiles ? { groupFiles: true, groupQuestions: true } : {}),
       ...(options.manageBot ? { management: true } : {}),
+      ...(teachWorkflow ? { teachWorkflow: true } : {}),
       ...(speechTool ? { speechTool: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(skills.length ? { skillTools: true, skillHints } : {}),
@@ -296,6 +299,12 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
               result = { outcome: 'unavailable' };
             } else if (parameters.kind === 'meeting-read' && !direct) {
               result = { status: 'unavailable' };
+            } else if (parameters.kind === 'teach-workflow') {
+              if (teachWorkflow && options.manageBot) {
+                result = savedTeachingWorkflow ?? await options.manageBot(`${requestId}:${event.id}`, parameters, context.signal)
+                  .catch(() => ({ status: 'unavailable' }));
+                if (result.status === 'saved') savedTeachingWorkflow = result;
+              } else result = { status: 'unavailable' };
             } else if (options.manageBot) result = await options.manageBot(`${requestId}:${event.id}`, parameters, context.signal).catch(() => ({ error: 'BOT_MANAGEMENT_UNAVAILABLE' }));
           }
           if (result.entry || result.routine) emitGateway({ phase: 'management', routines: Boolean(result.routine) });

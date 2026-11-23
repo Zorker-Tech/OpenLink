@@ -1348,5 +1348,18 @@
   "暂无已发布技能": "Noch keine veröffentlichten Skills",
   "技能版本已变化，请重新预览。": "Der Skill wurde geändert. Prüfe die neue Version.",
   "暂时无法访问或更新工作区技能。": "Workspace-Skills sind vorübergehend nicht verfügbar.",
-  "来自工作区技能库": "Aus dem Workspace-Skill-Katalog"
+  "来自工作区技能库": "Aus dem Workspace-Skill-Katalog",
+  "教学录制": "Per Aufnahme beibringen",
+  "开始教学录制": "Aufnahme starten",
+  "停止教学录制": "Aufnahme stoppen",
+  "回放教学录制": "Aufnahme ansehen",
+  "希望 Bot 学会什么？": "Was soll der Bot lernen?",
+  "生成时将发送录制中的关键画面。请先回放并检查敏感内容。": "Beim Erstellen des Workflows werden ausgewählte Bilder gesendet. Prüfe die Aufnahme auf sensible Informationen.",
+  "生成工作流": "Workflow erstellen",
+  "下载录制": "Aufnahme herunterladen",
+  "丢弃录制": "Aufnahme verwerfen",
+  "录制当前 Bot 的桌面画面，以便回放并提取操作步骤。": "Nimm den Desktop dieses Bots auf, um ihn anzusehen und Schritte abzuleiten.",
+  "教学任务已排队，请查看聊天。": "Die Aufgabe ist in der Warteschlange. Sieh im Chat nach.",
+  "正在发送教学画面…": "Demonstrationsbilder werden gesendet…",
+  "教学录制或提交失败。请重试。": "Aufnahme oder Übermittlung fehlgeschlagen. Versuche es erneut."
 }

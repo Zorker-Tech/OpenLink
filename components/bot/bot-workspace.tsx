@@ -1433,6 +1433,7 @@ export function BotWorkspace({
                 />
               ) : computerOpen && activeBot.kind !== 'group' ? (
                 <BotWorkspaceView
+                  key={activeBot.id}
                   avatarColor={activeBot.avatarColor}
                   avatarShape={activeBot.avatarShape}
                   botId={activeBot.id}

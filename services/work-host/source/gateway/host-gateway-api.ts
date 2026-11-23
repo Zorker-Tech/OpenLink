@@ -272,6 +272,12 @@ export function createHostGatewayApi(
         "unknown";
       const { attachmentUploads, ...messageArgs } = args;
       const isGroupRoom = call(transcript, "listAgentsSync")().find((agent: any) => agent.id === agentId)?.isGroup === true;
+      const teachWorkflow = args.teachWorkflow === true;
+      if (teachWorkflow && (!acceptOnly || isGroupRoom || !ports.botRuntime?.readBinding(agentId) || typeof args.prompt !== 'string' ||
+          !args.prompt.trim() || !Array.isArray(attachmentUploads) || !attachmentUploads.length ||
+          attachmentUploads.some(file => typeof file?.filename !== 'string' || !/\.jpe?g$/i.test(file.filename)))) {
+        throw new Error('Teaching requires a private Bot and demonstration images');
+      }
       if (attachmentUploads !== undefined) {
         const runtime = ports.botRuntime;
         if (!acceptOnly || !runtime || !/^[A-Za-z0-9_-]{1,128}$/.test(agentId)) {
@@ -300,6 +306,7 @@ export function createHostGatewayApi(
         enterEpochMs: args.enterEpochMs,
         composedAtMs: args.composedAtMs,
         ...(args.requireQuickBotReply === true ? { requireQuickBotReply: true } : {}),
+        ...(teachWorkflow ? { teachWorkflow: true } : {}),
         queueUserTurn: acceptOnly,
         awaitTurn: !acceptOnly && process.env[DISABLE_SEND_ACCEPT_RETURN_ENV] === "1"
       });

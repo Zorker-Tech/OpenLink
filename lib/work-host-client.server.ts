@@ -648,6 +648,7 @@ export async function acceptBotPrompt(input: {
   clientNonce: string
   replyToId?: string
   attachmentUploads?: BotAttachmentUpload[]
+  teachWorkflow?: boolean
 }): Promise<{ accepted: true; entryId: string }> {
   let failure: WorkHostError | undefined
   try {

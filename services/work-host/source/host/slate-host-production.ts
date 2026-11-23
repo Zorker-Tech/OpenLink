@@ -22,6 +22,7 @@ import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts"
 import { createBotManagementClient } from './bot/bot-management-client.ts'
 import { PiWorkerClient } from "./bot/pi-worker-client.ts"
 import { BotWorkflowStore } from './workflows/bot-workflow-store.ts'
+import { parseBotWorkflowAction } from '../shared/bot-workflows.ts'
 import { generateFirstBotReply } from "./bot/first-bot-reply.ts"
 import { InspirationRuntime } from "./inspiration/inspiration-runtime.ts"
 import { InspirationStore } from "./inspiration/inspiration-store.ts"
@@ -131,6 +132,13 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               skillCatalog: () => skills.enabledSkills(),
               manageBot: async (id, parameters, signal) => {
+                if (parameters.kind === 'teach-workflow') {
+                  if (groupMember) return { status: 'unavailable' }
+                  const input = parseBotWorkflowAction({ ...parameters, action: 'create' })
+                  if (input?.action !== 'create' || !input.description.trim()) return { status: 'invalid' }
+                  const workflow = new BotWorkflowStore(join(botRuntimeStore.rootDir, binding.agentId)).createWorkflow({ ...input, trigger: null })
+                  return workflow ? { status: 'saved', workflow } : { status: 'limit' }
+                }
                 if (parameters.kind === 'bot-skill') {
                   if (groupMember) return { status: 'unavailable' }
                   if (parameters.action === 'list') return { status: 'ok', skills: skills.enabledSkills() }

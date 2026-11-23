@@ -45,6 +45,7 @@ export interface SendInput {
   isFork?: boolean;
   attachmentPaths?: readonly string[];
   attachmentNames?: readonly string[];
+  teachWorkflow?: boolean;
 }
 
 /** The input, in one stable order: the digest is only useful if every field always lands in the same place. */
@@ -57,6 +58,7 @@ export function sendInputShape(input: SendInput): string {
     input.isFork === true,
     [...(input.attachmentPaths ?? [])],
     [...(input.attachmentNames ?? [])],
+    ...(input.teachWorkflow ? ["teach-workflow"] : []),
   ]);
 }
 

@@ -70,10 +70,15 @@ export class BotWorkflowStore {
     return { status: 'ok', workflows: this.list() }
   }
 
-  private create(spec: WorkflowSpec): BotWorkflowResult {
+  createWorkflow(spec: WorkflowSpec): { id: string; name: string } | null {
     const record = this.library.create(spec)
-    if (!record) return { status: 'limit' }
+    if (!record) return null
     this.access.setWorkflowEnabled(record.id, true)
+    return { id: record.id, name: record.name }
+  }
+
+  private create(spec: WorkflowSpec): BotWorkflowResult {
+    if (!this.createWorkflow(spec)) return { status: 'limit' }
     return { status: 'ok', workflows: this.list() }
   }
 }

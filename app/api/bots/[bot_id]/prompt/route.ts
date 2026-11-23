@@ -56,7 +56,7 @@ export async function POST(
 
   // Validate the turn before touching the runtime: an invalid request must
   // not warm or provision a Bot sandbox.
-  let body: { message?: unknown; clientNonce?: unknown; replyToId?: unknown; acceptOnly?: unknown; attachmentUploads?: unknown }
+  let body: { message?: unknown; clientNonce?: unknown; replyToId?: unknown; acceptOnly?: unknown; attachmentUploads?: unknown; teachWorkflow?: unknown }
   try {
     const data = await readBoundedBody(request, 12_000_000)
     if (!data) return errorResponse('INVALID_BODY', 413)
@@ -68,8 +68,12 @@ export async function POST(
   }
   const message = typeof body.message === 'string' ? body.message.trim().slice(0, 10_000) : ''
   const attachments = body.attachmentUploads === undefined ? undefined : parseBotAttachmentUploads(body.attachmentUploads)
+  const teachWorkflow = body.teachWorkflow === true
   if (attachments === null || (attachments && body.acceptOnly !== true)) return errorResponse('BOT_ATTACHMENTS_INVALID', 400)
   if (!message && !attachments?.length) return errorResponse('MESSAGE_REQUIRED', 400)
+  if (teachWorkflow && (found.kind !== 'bot' || !message || !attachments?.length || !attachments.every(file => /\.jpe?g$/i.test(file.filename)))) {
+    return errorResponse('BOT_TEACHING_INVALID', 400)
+  }
   const clientNonce = typeof body.clientNonce === 'string' && /^[A-Za-z0-9_-]{8,128}$/.test(body.clientNonce)
     ? body.clientNonce
     : undefined
@@ -124,7 +128,7 @@ export async function POST(
   let upstream: Response
   try {
     if (body.acceptOnly === true && clientNonce) {
-      const receipt = await queueBotPrompt(bot, message, clientNonce, replyToId || undefined, attachments)
+      const receipt = await queueBotPrompt(bot, message, clientNonce, replyToId || undefined, attachments, teachWorkflow)
       return Response.json(receipt, { headers: { 'Cache-Control': 'no-store' } })
     }
     upstream = await streamBotPrompt(bot, message, clientNonce, replyToId || undefined)

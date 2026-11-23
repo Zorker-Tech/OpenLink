@@ -56,6 +56,10 @@ const enabledSkillPrompt = 'Use my enabled release writing skill.'
 const disabledSkillPrompt = 'Check whether the release writing skill was disabled.'
 const builtInSkill = { id: 'skill:authoring', name: 'authoring', description: 'Write a reusable skill.' }
 const skillReceipts = []
+const teachingPrompt = 'Learn the release review procedure from this demonstration.'
+const teachingFirstReply = 'I’ll check the sequence and identify the reusable steps.'
+const teachingInstructions = { name: 'Release review procedure', description: 'Review a release from the recorded example.', body: 'Open the release notes, verify checks, and summarize the outcome.' }
+const teachingReceipts = []
 const delegatedParentPrompt = 'Delegate a local workspace review.'
 const delegatedTask = 'Read the project notes and report the approved plan.'
 const delegatedResult = 'The workspace review verified the approved plan.'
@@ -227,6 +231,10 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (['teaching-save', 'teaching-save-again', 'teaching-unapproved'].includes(body.id)) {
+        teachingReceipts.push(body)
+        return response.writeHead(204).end()
+      }
       if (body.id === 'list-skill-fixture' || body.id === 'read-skill-fixture' || body.id === 'disabled-skill-fixture') {
         skillReceipts.push(body)
         return response.writeHead(204).end()
@@ -310,6 +318,10 @@ const substrate = createServer((request, response) => {
         assert(temperature === 0.85 && maxTokens === 192, 'The first-response completion did not use its own sampling options')
         assert(systemPrompt.includes('in the user’s language') && latencySensitive, 'The first-reply request did not select the latency-sensitive path')
         const finished = dialogue.latestUserMessage === completeFirstReplyPrompt
+        if (dialogue.latestUserMessage === teachingPrompt) {
+          assert(dialogue.hasAttachments === true, 'The first reply did not know a demonstration was attached')
+          return json(response, 200, { text: JSON.stringify({ m: teachingFirstReply, f: false, e: null }) })
+        }
         if (dialogue.latestUserMessage === inactiveReplyPrompt || dialogue.latestUserMessage === formPrompt || dialogue.latestUserMessage === vaultFillPrompt) return json(response, 200, { text: '' })
         if (dialogue.latestUserMessage === burstPrompt) {
           await delay(200)
@@ -378,6 +390,18 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === teachingPrompt || body.message === teachingPrompt + ' Unapproved tool.') {
+        const teaching = body.message === teachingPrompt
+        assert((body.teachWorkflow === true) === teaching, 'The Worker received the wrong teaching authorization')
+        if (teaching) {
+          assert(body.attachments?.[0]?.url.startsWith('data:image/jpeg;base64,'), 'The teaching frames did not reach the Worker')
+          assert(body.deliveryGuidance?.includes(teachingFirstReply), 'The learning turn did not continue after the first reply')
+        }
+        for (const id of teaching ? ['teaching-save', 'teaching-save-again'] : ['teaching-unapproved']) {
+          response.write(JSON.stringify({ type: 'openlink_bot_management', id, parameters: { kind: 'teach-workflow', ...teachingInstructions } }) + '\n')
+        }
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message === enabledSkillPrompt || body.message === disabledSkillPrompt) {
         const enabled = body.message === enabledSkillPrompt
         assert((body.skillTools === true) === enabled, 'The Worker advertised the private skill tool in the wrong state')
@@ -481,7 +505,10 @@ const substrate = createServer((request, response) => {
     return json(response, 404, { error: `unexpected substrate route ${request.method} ${url.pathname}` })
   })().catch((error) => {
     if (!response.headersSent) json(response, 500, { error: error instanceof Error ? error.message : String(error) })
-    else response.end()
+    else {
+      console.error(error)
+      response.end()
+    }
   })
 })
 await new Promise((resolve) => substrate.listen(substratePort, '127.0.0.1', resolve))
@@ -808,6 +835,18 @@ try {
   await skills(secondAgentId, { action: 'delete', id: copied.privateSkills[0].id })
 
   const workflows = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input })
+  await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: teachingPrompt, clientNonce: randomUUID(), acceptOnly: true, teachWorkflow: true, requireQuickBotReply: true,
+    attachmentUploads: [{ filename: 'demonstration-1.jpg', contentBase64: Buffer.from([255, 216, 255, 217]).toString('base64') }] })
+  await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt: teachingPrompt + ' Unapproved tool.', clientNonce: randomUUID(), acceptOnly: true })
+  const teachDeadline = Date.now() + 8_000
+  while (teachingReceipts.length < 3 && Date.now() < teachDeadline) await delay(50)
+  assert(teachingReceipts.length === 3 && teachingReceipts[0].result.status === 'saved' && teachingReceipts[2].result.status === 'unavailable', 'The teaching save was not limited to the authorized turn')
+  assert(teachingReceipts[0].result.workflow?.id === teachingReceipts[1].result.workflow?.id, 'A duplicate save produced another workflow')
+  const taught = await workflows(secondAgentId, { action: 'list' })
+  assert(taught.workflows.length === 1 && taught.workflows[0].body === teachingInstructions.body, 'The taught workflow was not saved to the selected Bot')
+  assert((await workflows(agentId, { action: 'list' })).workflows.length === 0, 'A taught workflow leaked into another Bot')
+  await workflows(secondAgentId, { action: 'delete', id: taught.workflows[0].id })
+
   const savedWorkflow = await workflows(secondAgentId, {
     action: 'import-text', markdown: '---\nname: Release checklist\n---\nCheck the release notes and reply with a release summary.',
   })

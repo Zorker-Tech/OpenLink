@@ -59,10 +59,12 @@ function DesktopCanvas({
   desktopUrl,
   onRefreshAddress,
   onStatusChange,
+  onCanvasChange,
 }: {
   desktopUrl: string
   onRefreshAddress: () => void
   onStatusChange: (status: DesktopStatus, message?: string) => void
+  onCanvasChange?: ((canvas: HTMLCanvasElement | null) => void) | undefined
 }) {
   const t = useT()
   const targetRef = useRef<HTMLDivElement | null>(null)
@@ -83,6 +85,7 @@ function DesktopCanvas({
     }
 
     const fail = (message?: string) => {
+      onCanvasChange?.(null)
       clearHandshakeTimer()
       const connection = rfb
       rfb = undefined
@@ -92,6 +95,7 @@ function DesktopCanvas({
 
     const reconnect = (connection: RFB, disconnect: boolean) => {
       if (disposed || rfb !== connection) return
+      onCanvasChange?.(null)
       rfb = undefined
       clearHandshakeTimer()
       if (disconnect) connection.disconnect()
@@ -125,6 +129,7 @@ function DesktopCanvas({
           if (rfb !== connection) return
           clearHandshakeTimer()
           retried = false
+          onCanvasChange?.(target.querySelector('canvas'))
           if (!disposed) onStatusChange('ready')
         })
         connection.addEventListener('disconnect', () => reconnect(connection, false))
@@ -142,11 +147,12 @@ function DesktopCanvas({
     void connect()
     return () => {
       disposed = true
+      onCanvasChange?.(null)
       clearHandshakeTimer()
       window.clearTimeout(reconnectTimer)
       rfb?.disconnect()
     }
-  }, [desktopUrl, onRefreshAddress, onStatusChange, t])
+  }, [desktopUrl, onCanvasChange, onRefreshAddress, onStatusChange, t])
 
   return (
     <div
@@ -171,9 +177,10 @@ type DesktopWorkbenchProps = {
     theme: 'light' | 'dark'
   }
   loadingLabel?: string
+  onCanvasChange?: (canvas: HTMLCanvasElement | null) => void
 }
 
-export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingLabel }: DesktopWorkbenchProps) {
+export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingLabel, onCanvasChange }: DesktopWorkbenchProps) {
   const t = useT()
   const [desktopUrl, setDesktopUrl] = useState<string | null>(null)
   const [status, setStatus] = useState<DesktopStatus>('connecting')
@@ -265,6 +272,7 @@ export function DesktopWorkbench({ chatSessionId, botId, loadingAvatar, loadingL
             key={connectionVersion}
             onRefreshAddress={refreshAddress}
             onStatusChange={handleDesktopStatus}
+            onCanvasChange={onCanvasChange}
           />
         )}
         {status === 'connecting' && (

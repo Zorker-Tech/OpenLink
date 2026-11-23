@@ -1348,5 +1348,18 @@
   "暂无已发布技能": "Aucune compétence publiée",
   "技能版本已变化，请重新预览。": "Cette compétence a changé. Consultez la nouvelle version.",
   "暂时无法访问或更新工作区技能。": "Les compétences de l’espace de travail sont temporairement indisponibles.",
-  "来自工作区技能库": "Depuis le catalogue de l’espace de travail"
+  "来自工作区技能库": "Depuis le catalogue de l’espace de travail",
+  "教学录制": "Apprendre par enregistrement",
+  "开始教学录制": "Démarrer l’enregistrement",
+  "停止教学录制": "Arrêter l’enregistrement",
+  "回放教学录制": "Visionner l’enregistrement",
+  "希望 Bot 学会什么？": "Que doit apprendre le Bot ?",
+  "生成时将发送录制中的关键画面。请先回放并检查敏感内容。": "La génération envoie des images de la vidéo. Vérifiez d’abord qu’elle ne contient rien de sensible.",
+  "生成工作流": "Générer le flux de travail",
+  "下载录制": "Télécharger l’enregistrement",
+  "丢弃录制": "Supprimer l’enregistrement",
+  "录制当前 Bot 的桌面画面，以便回放并提取操作步骤。": "Enregistrez le bureau de ce Bot pour le revoir et en extraire les étapes.",
+  "教学任务已排队，请查看聊天。": "La tâche d’apprentissage est en file d’attente. Consultez le chat.",
+  "正在发送教学画面…": "Envoi des images de la démonstration…",
+  "教学录制或提交失败。请重试。": "Échec de l’enregistrement ou de l’envoi. Réessayez."
 }

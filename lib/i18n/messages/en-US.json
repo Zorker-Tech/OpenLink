@@ -1519,5 +1519,18 @@
   "暂无已发布技能": "No published skills yet",
   "技能版本已变化，请重新预览。": "This skill has changed. Preview the new version.",
   "暂时无法访问或更新工作区技能。": "Workspace skills are temporarily unavailable.",
-  "来自工作区技能库": "From the workspace skill catalog"
+  "来自工作区技能库": "From the workspace skill catalog",
+  "教学录制": "Teach by recording",
+  "开始教学录制": "Start recording",
+  "停止教学录制": "Stop recording",
+  "回放教学录制": "Review the recording",
+  "希望 Bot 学会什么？": "What should the Bot learn?",
+  "生成时将发送录制中的关键画面。请先回放并检查敏感内容。": "Generating a workflow sends sampled frames. Review the recording for sensitive information first.",
+  "生成工作流": "Generate workflow",
+  "下载录制": "Download recording",
+  "丢弃录制": "Discard recording",
+  "录制当前 Bot 的桌面画面，以便回放并提取操作步骤。": "Record this Bot’s desktop to review it and extract steps.",
+  "教学任务已排队，请查看聊天。": "The teaching task is queued. Check the chat.",
+  "正在发送教学画面…": "Sending demonstration frames…",
+  "教学录制或提交失败。请重试。": "Recording or submission failed. Try again."
 }

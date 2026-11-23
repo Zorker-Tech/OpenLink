@@ -2,6 +2,8 @@
 
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
+import { BotTeaching } from '@/components/bot/bot-teaching'
+import { useState } from 'react'
 
 type BotWorkspaceViewProps = {
   botName: string
@@ -24,6 +26,7 @@ export function BotWorkspaceView({
   theme,
   onClose,
 }: BotWorkspaceViewProps) {
+  const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null)
   const pane = usePaneResize({
     defaultWidth: 560,
     minWidth: 380,
@@ -46,13 +49,14 @@ export function BotWorkspaceView({
         width={pane.width}
       />
       <div className="zbd-side-pane-inner">
-        <header className="relative flex h-11 shrink-0 items-center justify-center bg-[var(--app-background)] px-3">
-          <h1 className="max-w-[calc(100%-72px)] truncate text-[11px] font-semibold tracking-[-0.05px] text-[var(--app-foreground)]">
+        <header className="relative flex h-11 shrink-0 items-center gap-2 bg-[var(--app-background)] px-3">
+          <BotTeaching botId={botId} canvas={canvas} />
+          <h1 className="min-w-0 flex-1 truncate text-center text-[11px] font-semibold tracking-[-0.05px] text-[var(--app-foreground)]">
             {botName}&apos;s computer
           </h1>
           <button
             aria-label="Close computer"
-            className="zbd-window-action absolute right-3 opacity-0 transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:hover:opacity-100"
+            className="zbd-window-action shrink-0 opacity-0 transition-opacity focus-visible:opacity-100 [@media(hover:hover)]:hover:opacity-100"
             onClick={onClose}
             type="button"
           >
@@ -65,6 +69,7 @@ export function BotWorkspaceView({
               botId={botId}
               loadingAvatar={{ color: avatarColor, shape: avatarShape, theme }}
               loadingLabel="Waking up..."
+              onCanvasChange={setCanvas}
             />
           </div>
         </div>

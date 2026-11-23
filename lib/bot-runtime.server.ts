@@ -169,9 +169,9 @@ export async function streamBotPrompt(
   }
 }
 
-export async function queueBotPrompt(bot: BotSummary, message: string, clientNonce: string, replyToId?: string, attachmentUploads?: BotAttachmentUpload[]) {
+export async function queueBotPrompt(bot: BotSummary, message: string, clientNonce: string, replyToId?: string, attachmentUploads?: BotAttachmentUpload[], teachWorkflow = false) {
   try {
-    return await acceptBotPrompt({ agentId: bot.workAgentId, prompt: message, clientNonce, replyToId, ...(attachmentUploads ? { attachmentUploads } : {}) })
+    return await acceptBotPrompt({ agentId: bot.workAgentId, prompt: message, clientNonce, replyToId, ...(attachmentUploads ? { attachmentUploads } : {}), ...(teachWorkflow ? { teachWorkflow: true } : {}) })
   } catch (error) {
     throw workHostRuntimeError(error)
   }

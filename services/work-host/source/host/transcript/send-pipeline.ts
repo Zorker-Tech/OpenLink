@@ -57,6 +57,7 @@ export interface SendPromptOptions {
   readonly traceparent?: string;
   readonly richText?: string;
   readonly preparedWorkflowPrompt?: string;
+  readonly teachWorkflow?: boolean;
   readonly replyToId?: string;
   readonly isFork?: boolean;
   readonly attachmentPaths?: readonly string[];
@@ -120,6 +121,7 @@ export class SendPipeline {
       ...(settings.agentId == null ? {} : { agentId: settings.agentId }),
       prompt,
       ...(settings.richText == null ? {} : { richText: settings.richText }),
+      ...(settings.teachWorkflow ? { teachWorkflow: true } : {}),
       ...(settings.replyToId == null ? {} : { replyToId: settings.replyToId }),
       ...(settings.isFork == null ? {} : { isFork: settings.isFork }),
       ...(settings.attachmentPaths == null
@@ -436,6 +438,7 @@ export class SendPipeline {
         trimmedPrompt: cleanPrompt,
         ...(settings.richText == null ? {} : { richText: settings.richText }),
         ...(settings.preparedWorkflowPrompt == null ? {} : { preparedWorkflowPrompt: settings.preparedWorkflowPrompt }),
+        ...(settings.teachWorkflow ? { teachWorkflow: true } : {}),
         ...(settings.composedAtMs == null
           ? {}
           : { composedAtMs: settings.composedAtMs }),

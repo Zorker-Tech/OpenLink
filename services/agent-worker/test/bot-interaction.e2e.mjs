@@ -15,6 +15,8 @@ const fields = [
 const vault = process.argv.includes('--vault')
 const meeting = process.argv.includes('--meeting')
 const skill = process.argv.includes('--skill')
+const teachText = process.argv.includes('--teach-text')
+const teach = teachText || process.argv.includes('--teach')
 const skillName = 'Release review'
 const skillHints = JSON.stringify({ id: 'release-review', name: skillName, description: 'Evaluate release notes.' })
 const meetingId = randomUUID()
@@ -47,6 +49,12 @@ const model = createServer((request, response) => {
     const body = JSON.parse(Buffer.concat(chunks).toString())
     assert.equal(body.tools.some(tool => tool.function?.name === 'SendVoiceMessage'), speech)
     assert.equal(body.tools.some(tool => tool.function?.name === 'UseBotSkill'), skill)
+    assert.equal(body.tools.some(tool => tool.function?.name === 'SaveTaughtWorkflow'), teach)
+    if (teach) {
+      assert.deepEqual(body.tools.map(tool => tool.function.name).sort(), ['AskUser', 'SaveTaughtWorkflow', 'SendMessage'])
+      assert.equal(body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes('data:image/jpeg;base64,')), !teachText)
+      if (teachText) assert(body.messages.some(message => message.role === 'system' && String(message.content).includes('cannot inspect the recording frames')))
+    }
     assert.equal(body.messages.some(message => message.role === 'system' && String(message.content).includes(skillHints)), skill)
     if (attachment) {
       assert(body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(voiceText)))
@@ -63,6 +71,7 @@ const model = createServer((request, response) => {
     if (meeting) assert(body.tools.some(tool => tool.function?.name === 'ReadMeeting'))
     resumed = body.messages.some(message => message.role === 'tool' && (attachment
       ? String(message.content).includes('File attached.')
+      : teach ? String(message.content).includes('"status":"saved"')
       : skill ? String(message.content).includes('Check the published release notes.')
       : meeting ? String(message.content).includes(voiceText)
       : speech ? String(message.content).includes('"status":"sent"')
@@ -73,6 +82,7 @@ const model = createServer((request, response) => {
       index: 0, id: 'call_form_fixture', type: 'function',
       function: attachment ? { name: 'SendFile', arguments: JSON.stringify({ path: 'output.txt' }) }
         : skill ? { name: 'UseBotSkill', arguments: JSON.stringify({ action: 'read', id: 'release-review' }) }
+        : teach ? { name: 'SaveTaughtWorkflow', arguments: JSON.stringify({ name: 'Release review', description: 'Review a release.', body: 'Open the release notes and verify checks.' }) }
         : meeting ? { name: 'ReadMeeting', arguments: JSON.stringify({ meetingId, index: 0 }) }
         : speech ? { name: 'SendVoiceMessage', arguments: JSON.stringify({ message: voiceText }) }
         : vaultFill
@@ -88,7 +98,10 @@ const model = createServer((request, response) => {
       response.write('data: ' + JSON.stringify({ ...template, choices: [{ index: 0, ...choice }] }) + '\n\n')
     }
     response.end('data: [DONE]\n\n')
-  })().catch(() => response.destroy())
+  })().catch(error => {
+    console.error(error)
+    response.destroy()
+  })
 })
 const upstream = await listen(model)
 const probe = createServer()
@@ -113,6 +126,7 @@ const worker = spawn(process.execPath, [fileURLToPath(new URL('../dist/main.js',
     OPENLINK_PROVIDER_ID: 'fixture-provider',
     OPENLINK_PROVIDER_API_KEY: token,
     OPENLINK_PROVIDER_BASE_URL: 'http://127.0.0.1:' + upstream + '/v1',
+    ...(teach && !teachText ? { OPENLINK_PROVIDER_MODEL_CONFIG: JSON.stringify({ id: 'fixture', api: 'openai-completions', input: ['text', 'image'] }) } : {}),
     OPENLINK_AGENT_BOT_MODE: '1',
   },
   stdio: ['ignore', 'ignore', 'pipe'],
@@ -151,7 +165,10 @@ try {
         sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') },
       { type: 'text', mediaType: 'text/plain', filename: 'Voice message transcription', text: voiceText },
     ],
-  } : { message: skill ? 'Read the release review skill.' : meeting ? 'Read the meeting ' + meetingId : speech ? 'Please send a voice reply.' : vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}), ...(skill || groupForm ? { skillTools: true, skillHints } : {}), ...(speech ? { speechTool: true } : {}), ...(groupSpeech ? { groupFiles: true } : {}) })
+  } : teach ? {
+    message: 'Learn this release review procedure.', teachWorkflow: true,
+    attachments: [{ type: 'image', mediaType: 'image/jpeg', url: 'data:image/jpeg;base64,/9j/2Q==' }],
+  } : { message: skill ? 'Read the release review skill.' : meeting ? 'Read the meeting ' + meetingId : speech ? 'Please send a voice reply.' : vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true, teachWorkflow: true } : {}), ...(skill || groupForm ? { skillTools: true, skillHints } : {}), ...(speech ? { speechTool: true } : {}), ...(groupSpeech ? { groupFiles: true } : {}) })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -219,11 +236,16 @@ try {
           id: event.id, result: { status: 'ok', name: skillName, instructions: 'Check the published release notes.' },
         })).ok
       }
+      if (teach && event.type === 'openlink_bot_management' && event.parameters?.kind === 'teach-workflow') {
+        assert.equal(event.parameters.name, 'Release review')
+        asked = true
+        answered = (await post('/v1/management/resolve', { id: event.id, result: { status: 'saved', workflow: { id: 'release-review' } } })).ok
+      }
     }
   }
   assert(asked && answered && resumed, 'Expected the model turn to resume after tool delivery')
   if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
-  console.log(skill ? 'Pi listed its loaded resources and read the private skill during a turn.' : attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : meeting ? 'Pi read the meeting transcript and resumed.' : speech ? `Pi ${groupSpeech ? 'group' : 'direct'} spoken reply and receipt passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
+  console.log(teach ? `Pi used the restricted workflow-save tool with ${teachText ? 'text-only evidence' : 'demonstration images'}.` : skill ? 'Pi listed its loaded resources and read the private skill during a turn.' : attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : meeting ? 'Pi read the meeting transcript and resumed.' : speech ? `Pi ${groupSpeech ? 'group' : 'direct'} spoken reply and receipt passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])
