@@ -118,6 +118,16 @@ Set `OPENLINK_WORK_HOST_SPEECH_BASE_URL` to the API base URL of a service that s
 Restart Work Host to enable spoken replies on request in direct chats and local
 Bot groups. Generated voice messages are labeled and playable in the timeline.
 
+### Live Bot voice calls
+
+Set `OPENLINK_WORK_HOST_REALTIME_BASE_URL` to a versioned API base URL that supports
+`POST /realtime/calls` over WebRTC. Set `OPENLINK_WORK_HOST_REALTIME_MODEL` and
+`OPENLINK_WORK_HOST_REALTIME_API_KEY`. Optionally set `OPENLINK_WORK_HOST_REALTIME_VOICE`.
+Restart Work Host, then open a voice call from an individual Bot conversation on
+HTTPS or localhost. The provider receives the selected Bot's name, description,
+recent visible dialogue and the call audio. OpenLink records the call duration
+and ending state in the conversation.
+
 ### Transcript recovery
 
 Work-host is the Bot transcript authority. Its data root is included in the self-hosted

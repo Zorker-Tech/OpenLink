@@ -81,6 +81,7 @@ export type SystemEntryData = {
     | { type: 'routine-changed'; action: string; name: string }
     | { type: 'channel-changed'; action: 'connected' | 'disconnected'; name: string }
     | { type: 'memory-updated' }
+    | { type: 'voice-call'; durationMs: number; reason: 'hangup' | 'connection-lost' | 'timeout' }
   timestampMs: number
 }
 

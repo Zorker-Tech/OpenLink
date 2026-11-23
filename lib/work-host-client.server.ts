@@ -467,6 +467,10 @@ export async function appendBotAgentTranscriptEntries(
   return typeof result.appended === 'number' ? result.appended : 0
 }
 
+export function botVoiceCall(input: Record<string, unknown>) {
+  return request<{ status: string; answer?: string }>('botVoiceCall', input, { timeoutMs: 40_000 })
+}
+
 export async function replaceBotAgentTranscriptEntries(
   agentId: string,
   entries: readonly Record<string, unknown>[],

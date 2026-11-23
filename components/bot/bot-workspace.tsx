@@ -17,6 +17,7 @@ import { AgentAvatar, resolveColor } from '@zorker/avatar'
 import type { ThemeMode } from '@/components/account-drawer'
 import { BotInteractionCard, BotVaultLoginCard } from '@/components/bot/bot-interaction-card'
 import { BotVoiceComposer } from '@/components/bot/bot-voice-composer'
+import { BotVoiceCall } from '@/components/bot/bot-voice-call'
 import { BOT_ATTACHMENT_BYTES, BOT_ATTACHMENT_LIMIT, type BotAttachmentUpload } from '@/lib/bot-attachments'
 import { BotWorkspaceView } from '@/components/bot/bot-workspace-view'
 import { BotDetailsPane } from '@/components/bot/bot-details-pane'
@@ -1207,6 +1208,9 @@ export function BotWorkspace({
                   <span className="min-w-0 truncate">{activeBot.name}</span>
                   {activeBot.kind === 'group' ? <span className="bot-group-member-count">{activeBot.members.length}</span> : null}
                 </button>
+                {activeBot.kind === 'bot' ? (
+                  <BotVoiceCall key={activeBot.id} botId={activeBot.id} name={activeBot.name} onEnded={() => { void loadBot(activeBot.id, true) }} />
+                ) : null}
                 {!activeDetail ? (
                   detailFailures[activeId] && !loadingMap[activeId] ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center text-[13px] text-[var(--app-muted)]" role="alert">

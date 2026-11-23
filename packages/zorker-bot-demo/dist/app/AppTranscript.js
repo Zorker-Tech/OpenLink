@@ -40,7 +40,7 @@ export function AppTranscript({ entries, pending, status, screen, cardStatus, as
     const renderEntry = (entry, groupPosition) => {
         switch (entry.kind) {
             case 'system':
-                return _jsx(SystemEntry, { assetBase: assetBase, entry: entry });
+                return _jsx(SystemEntry, { assetBase: assetBase, entry: entry, locale: locale });
             case 'computer':
                 return _jsx(ComputerCard, { assetBase: assetBase, entry: entry, onFinish: onFinishComputer, onOpen: onOpenComputer, onTakeOver: onTakeOver, screen: screen, status: cardStatus });
             case 'activity':

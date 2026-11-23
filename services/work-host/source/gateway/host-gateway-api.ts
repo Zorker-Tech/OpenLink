@@ -11,6 +11,7 @@ import {
 } from "../shared/rpc/coordinator.ts";
 import type { BotRuntimeGateway } from "../host/bot/bot-runtime-gateway.ts";
 import { botVaultSubmission } from "../host/bot/bot-vault-submission.ts";
+import { createBotVoiceCalls } from "../host/bot/bot-voice-calls.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
 import { readSlateGroupConfig } from "../host/groups/group-store.ts";
@@ -87,6 +88,10 @@ export function createHostGatewayApi(
   const observability = ports.extensions.api("telemetry");
   const crossUser = ports.extensions.api("cross-user-sharing");
   const clock = ports.now ?? Date.now;
+  const voiceCall = createBotVoiceCalls({
+    recent: agentId => call(transcript, "getAgentTranscriptTail")(agentId, { limit: 32 })?.entries,
+    append: (agentId, entries) => call(transcript, "appendAgentTranscriptEntries")(agentId, entries),
+  }, process.env, clock);
   const mintsByNonce = new Map<string, Promise<any>>();
 
   const noteActivity = (reason: "user_action" | "app_open") => {
@@ -177,6 +182,7 @@ export function createHostGatewayApi(
   };
 
   return {
+    botVoiceCall: voiceCall,
     getTranscript: () => call(transcript, "ensureLoaded")(),
     getAgentTranscript: async (args: any) => {
       const entries = await call(transcript, "getAgentTranscript")(args.id);

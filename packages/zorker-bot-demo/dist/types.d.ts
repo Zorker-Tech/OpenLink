@@ -86,6 +86,10 @@ export type SystemEntryData = {
         name: string;
     } | {
         type: 'memory-updated';
+    } | {
+        type: 'voice-call';
+        durationMs: number;
+        reason: 'hangup' | 'connection-lost' | 'timeout';
     };
     timestampMs: number;
 };

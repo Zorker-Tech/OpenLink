@@ -23,6 +23,18 @@ function agent(id, timestampMs, content = id) {
   return { kind: 'agent-message', id, content, timestampMs }
 }
 
+test('restores only the duration and outcome of a completed voice call', () => {
+  const entry = normalizeWorkHostEntry({
+    kind: 'event', id: 'voice-call-fixture', timestampMs: 120000,
+    event: { type: 'bot-voice-call', durationMs: 65000, reason: 'connection-lost', audio: 'ignored' },
+  })
+  assert.deepEqual(entry, {
+    kind: 'system', id: 'voice-call-fixture', timestampMs: 120000,
+    event: { type: 'voice-call', durationMs: 65000, reason: 'connection-lost' },
+  })
+  assert.deepEqual(normalizeWorkHostEntry(toWorkHostEntry(entry)), entry)
+})
+
 test('voice attachments project into the timeline and support byte ranges', () => {
   const record = normalizeWorkHostEntry({ id: 'voice-note', kind: 'user-attachment', file_name: 'voice.weba', timestampMs: 10 })
   assert.deepEqual(record.attachment, { name: 'voice.weba', kind: 'media', audio: true })

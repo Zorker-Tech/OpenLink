@@ -1,7 +1,16 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { ClockIcon } from './icons';
 import { SystemAgentPill } from './SystemAgentPill';
-export function SystemEntry({ entry, assetBase }) {
+export function SystemEntry({ entry, assetBase, locale }) {
+    if (entry.event.type === 'voice-call') {
+        const elapsed = Math.floor(entry.event.durationMs / 1000);
+        const duration = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0');
+        const chinese = locale?.startsWith('zh');
+        const label = entry.event.reason === 'connection-lost' ? (chinese ? '语音通话已断开' : 'Voice call disconnected') :
+            entry.event.reason === 'timeout' ? (chinese ? '语音通话已超时' : 'Voice call timed out') :
+                chinese ? '语音通话已结束' : 'Voice call ended';
+        return _jsxs("div", { className: "zbd-system-line", children: [_jsx("span", { children: label }), _jsx("span", { className: "zbd-system-inline", children: duration })] });
+    }
     if (entry.event.type === 'renamed') {
         return _jsxs("div", { className: "zbd-system-line", children: ["Renamed to ", entry.event.name] });
     }

@@ -8,7 +8,7 @@
  */
 import { spawn } from 'node:child_process'
 import { rejects } from 'node:assert/strict'
-import { createHmac, randomBytes } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createPortProbe } from 'node:net'
@@ -48,6 +48,7 @@ const attachedBytes = Buffer.from('Read this project note.').toString('base64')
 const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const recognizedSpeech = 'Please check the launch schedule.'
+const callSdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
 const speechToken = 'test-speech-token'
 const spokenReplyPrompt = 'Send the schedule as a voice message.'
 const spokenGroupPrompt = 'Send the group schedule as a voice message.'
@@ -145,6 +146,14 @@ const substrateUrl = `http://127.0.0.1:${substratePort}`
 const substrate = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', substrateUrl)
+    if (request.method === 'POST' && url.pathname === '/voice/realtime/calls') {
+      const chunks = []
+      for await (const chunk of request) chunks.push(chunk)
+      const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': request.headers['content-type'] } }).formData()
+      assert(form.get('sdp') === callSdp && JSON.parse(form.get('session')).model === 'voice-fixture', 'The call offer did not reach its service')
+      return response.writeHead(201, { location: '/voice/realtime/calls/rtc_fixture', 'content-type': 'application/sdp' }).end(callSdp)
+    }
+    if (request.method === 'POST' && url.pathname === '/voice/realtime/calls/rtc_fixture/hangup') return response.writeHead(204).end()
     if (request.method === 'POST' && url.pathname === '/speech/audio/speech') {
       assert(request.headers.authorization === 'Bearer ' + speechToken, 'Speech synthesis authorization is missing')
       const body = await readJson(request)
@@ -427,6 +436,9 @@ const child = spawn(process.execPath, [hostEntry], {
     OPENLINK_WORK_HOST_SPEECH_MODEL: 'speech-fixture',
     OPENLINK_WORK_HOST_SPEECH_VOICE: 'fixture-voice',
     OPENLINK_WORK_HOST_SPEECH_API_KEY: speechToken,
+    OPENLINK_WORK_HOST_REALTIME_BASE_URL: substrateUrl + '/voice',
+    OPENLINK_WORK_HOST_REALTIME_MODEL: 'voice-fixture',
+    OPENLINK_WORK_HOST_REALTIME_API_KEY: speechToken,
     OPENLINK_SUBSTRATE_API_TOKEN: substrateToken,
   },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -448,6 +460,14 @@ try {
   })
   const agentId = created?.agent?.id
   assert(typeof agentId === 'string' && agentId.length > 0, 'createBackgroundAgent did not return an agent id')
+
+  const voiceCall = { agentId, userId, callId: randomUUID() }
+  const connectedCall = await request(baseUrl, 'botVoiceCall', { ...voiceCall, action: 'start', offer: callSdp })
+  assert(connectedCall.status === 'accepted' && connectedCall.answer === callSdp, 'Work Host did not return the call answer')
+  assert((await request(baseUrl, 'botVoiceCall', { ...voiceCall, action: 'connected' })).status === 'connected', 'Work Host did not mark the call connected')
+  await request(baseUrl, 'botVoiceCall', { ...voiceCall, action: 'end' })
+  const callHistory = await request(baseUrl, 'getAgentTranscriptTail', { id: agentId, limit: 5 })
+  assert(callHistory.entries.some(entry => entry.id === 'voice-call-' + voiceCall.callId && entry.event.reason === 'hangup'), 'The completed voice call did not persist')
 
   const box = await request(baseUrl, 'ensureBotBox', {
     agentId,

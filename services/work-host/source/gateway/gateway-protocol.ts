@@ -164,6 +164,7 @@ const COMMAND_NAMES = [
   "getBotBoxStatus",
   "releaseBotBox",
   "respondBotExtensionUi",
+  "botVoiceCall",
   "configureBotConnectors",
   "configureAccountVault",
   "submitBotVaultLogin",

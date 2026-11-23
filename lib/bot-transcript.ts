@@ -236,6 +236,12 @@ export function normalizeWorkHostEntry(entry: Record<string, unknown>): BotTrans
       : null
     if (!event) return null
     const type = text(event.type)
+    if (type === 'bot-voice-call' && typeof event.durationMs === 'number' && Number.isFinite(event.durationMs)) {
+      const reason = event.reason === 'connection-lost' || event.reason === 'timeout' ? event.reason : 'hangup'
+      return { kind: 'system', id, timestampMs: at, event: {
+        type: 'voice-call', durationMs: Math.max(0, Math.min(event.durationMs, 3_600_000)), reason,
+      } }
+    }
     if (type === 'name-changed') {
       const name = text(event.to).trim()
       return name ? { kind: 'system', id, timestampMs: at, event: { type: 'renamed', name } } : null
@@ -422,6 +428,9 @@ export function toWorkHostEntry(entry: BotTranscriptEntry): Record<string, unkno
     const event = entry.event
     if (event.type === 'renamed') {
       return { id, kind: 'event', event: { type: 'name-changed', to: event.name }, timestampMs: at }
+    }
+    if (event.type === 'voice-call') {
+      return { id, kind: 'event', timestampMs: at, event: { ...event, type: 'bot-voice-call' } }
     }
     if (event.type === 'created-routine') {
       return {

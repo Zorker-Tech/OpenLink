@@ -1384,5 +1384,22 @@
   "试听语音消息": "Preview voice message",
   "丢弃录音": "Discard recording",
   "停止录音": "Stop recording",
-  "添加到消息": "Add to message"
+  "添加到消息": "Add to message",
+  "语音通话失败，请重试。": "Could not start the voice call. Try again.",
+  "语音通话暂不可用。": "Voice calls are temporarily unavailable.",
+  "请通过 HTTPS 或 localhost 使用支持语音通话的浏览器。": "Use a browser with voice calling support over HTTPS or localhost.",
+  "语音通话连接失败。": "The voice call could not connect.",
+  "你的账号已有一通语音通话。": "Your account already has an active voice call.",
+  "语音通话": "Voice call",
+  "与 {name} 语音通话": "Voice call with {name}",
+  "通话会将麦克风音频和最近的聊天内容发送给已配置的语音服务。": "The call sends microphone audio and recent chat messages to the configured voice service.",
+  "通话音频": "Call audio",
+  "正在检查语音服务…": "Checking voice service…",
+  "正在连接语音…": "Connecting voice call…",
+  "通话中": "In call",
+  "可以开始通话。": "Ready to call.",
+  "解除静音": "Unmute",
+  "静音": "Mute",
+  "挂断": "Hang up",
+  "开始通话": "Start call"
 }

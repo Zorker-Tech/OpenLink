@@ -962,6 +962,9 @@
 .bot-workspace .bot-chat-profile-trigger[aria-expanded='true'] {
   background: var(--app-hover);
 }
+.bot-workspace .bot-chat-profile-trigger:has(+ .bot-voice-call-trigger) {
+  max-width: min(320px, calc(100% - 104px));
+}
 .bot-workspace .zbd-chat-header {
   border-bottom-color: var(--app-border);
   padding-inline: 18px;

@@ -4,6 +4,7 @@ export type SystemEntryProps = {
         kind: 'system';
     }>;
     assetBase: string;
+    locale?: string | undefined;
 };
-export declare function SystemEntry({ entry, assetBase }: SystemEntryProps): import("react").JSX.Element;
+export declare function SystemEntry({ entry, assetBase, locale }: SystemEntryProps): import("react").JSX.Element;
 //# sourceMappingURL=SystemEntry.d.ts.map
