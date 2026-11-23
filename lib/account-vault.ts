@@ -4,4 +4,7 @@ export type VaultLogin = {
   origin: string
   username: string
   updatedAt: number
+  authorizedBotIds?: string[]
 }
+
+export type VaultBot = { id: string; name: string; workspaceName: string | null }
