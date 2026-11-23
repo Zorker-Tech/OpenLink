@@ -51,6 +51,11 @@ const resultBytes = Buffer.from('A generated result.').toString('base64')
 const voiceBytes = Buffer.from('524946462600000057415645666d74201000000001000100401f0000803e00000200100064617461020000000000', 'hex').toString('base64')
 const recognizedSpeech = 'Please check the launch schedule.'
 const meetingSummary = 'Action item: check the launch schedule.'
+const skillInstruction = 'Verify every release note before writing the update.'
+const enabledSkillPrompt = 'Use my enabled release writing skill.'
+const disabledSkillPrompt = 'Check whether the release writing skill was disabled.'
+const builtInSkill = { id: 'skill:authoring', name: 'authoring', description: 'Write a reusable skill.' }
+const skillReceipts = []
 const delegatedParentPrompt = 'Delegate a local workspace review.'
 const delegatedTask = 'Read the project notes and report the approved plan.'
 const delegatedResult = 'The workspace review verified the approved plan.'
@@ -157,6 +162,9 @@ const substrateUrl = `http://127.0.0.1:${substratePort}`
 const substrate = createServer((request, response) => {
   void (async () => {
     const url = new URL(request.url ?? '/', substrateUrl)
+    if (request.method === 'GET' && url.pathname === '/v1/resources' && url.searchParams.get('scope') === 'skill') {
+      return json(response, 200, { skills: [{ ...builtInSkill, path: '/internal/skills/authoring.md' }] })
+    }
     if (request.method === 'POST' && url.pathname === '/v1/subagents/run') {
       assert((await readJson(request)).task === delegatedTask, 'The subagent did not receive the delegated task')
       response.writeHead(200, { 'content-type': 'application/x-ndjson' })
@@ -219,6 +227,10 @@ const substrate = createServer((request, response) => {
     }
     if (request.method === 'POST' && url.pathname === '/v1/management/resolve') {
       const body = await readJson(request)
+      if (body.id === 'list-skill-fixture' || body.id === 'read-skill-fixture' || body.id === 'disabled-skill-fixture') {
+        skillReceipts.push(body)
+        return response.writeHead(204).end()
+      }
       if (body.id === 'start-delegated-fixture') {
         assert(body.result.status === 'running', 'The Bot did not receive a started subagent')
         delegatedId = body.result.taskId
@@ -366,6 +378,18 @@ const substrate = createServer((request, response) => {
       assert(typeof body.message === 'string' && (body.message.length > 0 || body.attachments?.length), 'Pi worker received an empty prompt')
       fullTurnPrompts.push(body.message)
       response.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+      if (body.message === enabledSkillPrompt || body.message === disabledSkillPrompt) {
+        const enabled = body.message === enabledSkillPrompt
+        assert((body.skillTools === true) === enabled, 'The Worker advertised the private skill tool in the wrong state')
+        assert(Boolean(body.skillHints?.includes('release-writing')) === enabled && !body.skillHints?.includes(skillInstruction), 'Skill hints did not reflect the enabled catalog')
+        if (enabled) response.write(JSON.stringify({ type: 'openlink_bot_management', id: 'list-skill-fixture', parameters: {
+          kind: 'bot-skill', action: 'list',
+        } }) + '\n')
+        response.write(JSON.stringify({ type: 'openlink_bot_management', id: enabled ? 'read-skill-fixture' : 'disabled-skill-fixture', parameters: {
+          kind: 'bot-skill', action: 'read', id: 'release-writing',
+        } }) + '\n')
+        return response.end(JSON.stringify({ type: 'agent_settled' }) + '\n')
+      }
       if (body.message.includes('The user invoked the "Release checklist" workflow')) {
         assert(body.message.includes('Check the release notes and reply with a release summary.'), 'The saved workflow recipe did not reach the worker')
         response.write(JSON.stringify({ type: 'send-message', message: { content: 'The workflow checked the release notes.' } }) + '\n')
@@ -748,6 +772,24 @@ try {
     },
   })
   await request(baseUrl, 'openAgent', { id: agentId })
+  const skills = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input, library: 'skills' })
+  const runtimeSkills = await request(baseUrl, 'getBotRuntimeSkills', { agentId: secondAgentId })
+  assert(runtimeSkills.status === 'ok' && JSON.stringify(runtimeSkills.skills) === JSON.stringify([builtInSkill]), 'The runtime catalog omitted a skill or exposed private Worker metadata')
+  const importedSkill = await skills(secondAgentId, { action: 'import-text', markdown: '---\nname: Release writing\ndescription: Draft team release updates.\n---\n' + skillInstruction })
+  assert(importedSkill.status === 'ok' && importedSkill.workflows[0]?.id === 'release-writing', 'The skill was not imported')
+  assert((await skills(agentId, { action: 'list' })).workflows.length === 0, 'A private skill leaked into another Bot library')
+  for (const [prompt, expectedCount] of [[enabledSkillPrompt, 2], [disabledSkillPrompt, 3]]) {
+    await request(baseUrl, 'sendPrompt', { agentId: secondAgentId, prompt, clientNonce: randomUUID(), acceptOnly: true })
+    const skillDeadline = Date.now() + 8_000
+    while (skillReceipts.length < expectedCount && Date.now() < skillDeadline) await delay(50)
+    assert(skillReceipts.length === expectedCount, 'The Worker did not get a skill tool result')
+    await skills(secondAgentId, { action: 'enable', id: 'release-writing', enabled: false })
+  }
+  const [listed, read, unavailable] = skillReceipts
+  assert(listed.result.skills[0]?.id === 'release-writing' && !Object.hasOwn(listed.result.skills[0], 'body'), 'The skill tool list did not return metadata only')
+  assert(read.result.instructions === skillInstruction && unavailable.result.status === 'not-found', 'The Worker read disabled skill instructions or lost enabled instructions')
+  await skills(secondAgentId, { action: 'delete', id: 'release-writing' })
+
   const workflows = (target, input) => request(baseUrl, 'configureBotWorkflows', { agentId: target, input })
   const savedWorkflow = await workflows(secondAgentId, {
     action: 'import-text', markdown: '---\nname: Release checklist\n---\nCheck the release notes and reply with a release summary.',

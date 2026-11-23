@@ -18,6 +18,7 @@ import type { createBotAudioTranscriber } from './bot-audio-transcription.ts';
 import type { createBotSpeechSynthesizer } from './bot-speech.ts';
 import { readObjectReply, type FirstBotReplyContext } from './first-bot-reply.ts';
 import { isBotControlLabel, isSilentBotReply } from '../../shared/bot-delivery-text.ts';
+import type { BotRuntimeSkill } from '../../shared/bot-workflows.ts';
 import type { RunnerUpdate } from "../runner/runner-turn-attempt.ts";
 import type { SlateAgentRunnerOptions } from "../runner/slate-agent-runner.ts";
 
@@ -61,6 +62,7 @@ export interface PiBotRunStepOptions {
   readonly synthesizeSpeech?: NonNullable<ReturnType<typeof createBotSpeechSynthesizer>>;
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
+  readonly skillCatalog?: () => readonly BotRuntimeSkill[];
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
   /** Hand a specific focus to a sibling Bot's inspiration subscription. */
   readonly nominateInspiration?: (target: string, task: string) => Promise<{ ok: boolean; reason?: string }>;
@@ -248,6 +250,10 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     };
     const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
       + (groupFiles ? ' Use SendFile for files the user asks to share. Use AskUser directly for a question that needs the user’s answer. Keep answers private unless the user asks you to share them.' : '');
+    const skills = groupMember ? [] : options.skillCatalog?.() ?? [];
+    const skillHints = skills.slice(0, 12)
+      .map(({ id, name, description }) => JSON.stringify({ id, name, description: description.slice(0, 120) }))
+      .join('\n').slice(0, 3_000);
     const promptInput: PiWorkerPromptInput = {
       message: context.prompt,
       ...((!groupMember || groupFiles) && turnAttachments?.length ? {
@@ -260,6 +266,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       ...(options.manageBot ? { management: true } : {}),
       ...(speechTool ? { speechTool: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
+      ...(skills.length ? { skillTools: true, skillHints } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 2_047 - groupDelivery.length) ?? ''}\n${groupDelivery}` }
         : proactive || context.runOptions.hidden === true ? {} : { deliveryGuidance: deliveryGuidance(first) }),
     };

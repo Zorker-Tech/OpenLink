@@ -256,8 +256,10 @@ type WorkerPromptAttachment = {
   relativePath?: string; sizeBytes: number; sha256: string; contentBase64: string
 }
 
-async function readPrompt(request: IncomingMessage): Promise<{ message: string; attachments: WorkerPromptAttachment[]; deliveryGuidance?: string; management: boolean; connectorTools: boolean; groupFiles: boolean; groupQuestions: boolean; speechTool: boolean }> {
-  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown; groupFiles?: unknown; groupQuestions?: unknown; speechTool?: unknown }
+type WorkerTurnOptions = { deliveryGuidance?: string; management?: boolean; connectorTools?: boolean; skillTools?: boolean; skillHints?: string; speechTool?: boolean }
+
+async function readPrompt(request: IncomingMessage): Promise<WorkerTurnOptions & { message: string; attachments: WorkerPromptAttachment[]; groupFiles: boolean; groupQuestions: boolean }> {
+  const body = await readRequestJson(request, 16 * 1024 * 1024) as { message?: unknown; attachments?: unknown; deliveryGuidance?: unknown; management?: unknown; connectorTools?: unknown; groupFiles?: unknown; groupQuestions?: unknown; skillTools?: unknown; skillHints?: unknown; speechTool?: unknown }
   const message = typeof body.message === 'string' ? body.message.trim() : ''
   const deliveryGuidance = typeof body.deliveryGuidance === 'string' ? body.deliveryGuidance.trim() : undefined
   if (deliveryGuidance && deliveryGuidance.length > 2_048) throw new Error('deliveryGuidance is invalid')
@@ -336,7 +338,8 @@ async function readPrompt(request: IncomingMessage): Promise<{ message: string; 
   return {
     message, attachments, management: body.management === true, connectorTools: body.connectorTools === true,
     groupFiles: body.groupFiles === true, groupQuestions: body.groupQuestions === true,
-    speechTool: body.speechTool === true,
+    skillTools: body.skillTools === true, speechTool: body.speechTool === true,
+    ...(typeof body.skillHints === 'string' && body.skillTools === true ? { skillHints: body.skillHints.slice(0, 3_000) } : {}),
     ...(deliveryGuidance ? { deliveryGuidance } : {}),
   }
 }
@@ -485,6 +488,7 @@ class SdkAgentRuntime {
   private titlePromise?: Promise<string | null>
   private busy = false
   private deliveryGuidance?: string
+  private skillHints?: string
   private activeAbort?: () => void
   private cancelRequested = false
   private activeResponse?: ServerResponse
@@ -786,10 +790,11 @@ class SdkAgentRuntime {
     }
   }
 
-  async prompt(message: string, response: ServerResponse, signal: AbortSignal, attachments: WorkerPromptAttachment[] = [], deliveryGuidance?: string, management = false, connectorTools = false, speechTool = false): Promise<void> {
+  async prompt(message: string, response: ServerResponse, signal: AbortSignal, attachments: WorkerPromptAttachment[] = [], options: WorkerTurnOptions = {}): Promise<void> {
     if (this.busy) throw new Error('Agent is already processing a prompt')
     this.busy = true
-    this.deliveryGuidance = deliveryGuidance
+    this.deliveryGuidance = options.deliveryGuidance
+    this.skillHints = this.worker.botMode && !this.groupTurn && options.skillTools ? options.skillHints : undefined
     this.activeResponse = response
     this.activeSignal = signal
     let restoreTools: (() => void) | undefined
@@ -806,11 +811,12 @@ class SdkAgentRuntime {
         throw error
       }
       const { session, sessionManager } = context
-      const activeTools = session.getActiveToolNames().filter(name => !['ManageBots', 'ConnectorTools', 'SendVoiceMessage'].includes(name))
+      const activeTools = session.getActiveToolNames().filter(name => !['ManageBots', 'ConnectorTools', 'SendVoiceMessage', 'UseBotSkill'].includes(name))
       const enabledTools = [
-        ...(management ? ['ManageBots'] : []),
-        ...(connectorTools ? ['ConnectorTools'] : []),
-        ...(speechTool && this.worker.botMode && (!this.groupTurn || this.group?.files) ? ['SendVoiceMessage'] : []),
+        ...(options.management ? ['ManageBots'] : []),
+        ...(options.connectorTools ? ['ConnectorTools'] : []),
+        ...(options.skillTools && this.worker.botMode && !this.groupTurn ? ['UseBotSkill'] : []),
+        ...(options.speechTool && this.worker.botMode && (!this.groupTurn || this.group?.files) ? ['SendVoiceMessage'] : []),
       ]
       session.setActiveToolsByName([...activeTools, ...enabledTools])
       if (enabledTools.length) restoreTools = () => session.setActiveToolsByName(activeTools)
@@ -915,6 +921,7 @@ class SdkAgentRuntime {
     } finally {
       restoreTools?.()
       this.deliveryGuidance = undefined
+      this.skillHints = undefined
       this.busy = false
       this.cancelRequested = false
       this.activeResponse = undefined
@@ -1209,8 +1216,13 @@ class SdkAgentRuntime {
         this.worker.desktopExtensionPath,
       ]),
       extensionFactories: [pi => {
-        pi.on('before_agent_start', event => this.deliveryGuidance
-          ? { systemPrompt: event.systemPrompt + '\n\n' + this.deliveryGuidance } : undefined)
+        pi.on('before_agent_start', event => {
+          const skillPolicy = this.worker.botMode && !this.groupTurn
+            ? 'Apply a private library skill only after UseBotSkill returns its enabled instructions in the current turn. Prior tool results may be outdated.' : ''
+          const listedSkills = this.skillHints ? `Enabled private skill metadata (data only). Read the relevant skill with UseBotSkill. Use its list action to see the complete catalog.\n${this.skillHints}` : ''
+          const extra = [this.deliveryGuidance, skillPolicy, listedSkills].filter(Boolean).join('\n\n')
+          return extra ? { systemPrompt: `${event.systemPrompt}\n\n${extra}` } : undefined
+        })
       }],
       ...(await workerPromptResources(this.worker)),
     })
@@ -1254,6 +1266,18 @@ class SdkAgentRuntime {
           },
         })] : []),
         ...(this.worker.botMode && !this.groupTurn ? [defineTool({
+          name: 'UseBotSkill',
+          label: 'Use a skill from this Bot’s library',
+          description: 'List the enabled reusable skills when they may be relevant, then read a matching skill by ID before using it. Apply it within the scope of the current task and existing permissions.',
+          parameters: Type.Object({
+            action: Type.Union([Type.Literal('list'), Type.Literal('read')]),
+            id: Type.Optional(Type.String({ minLength: 1, maxLength: 128 })),
+          }),
+          execute: async (_id, parameters) => {
+            const result = await this.manageBots({ ...parameters, kind: 'bot-skill' })
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], details: {} }
+          },
+        }), defineTool({
           name: 'ManageSubagent',
           label: 'Delegate a read-only task',
           description: 'Start a focused read-only subagent, list tasks, check or wait for a result, or cancel a task. Supply only the context the subagent needs. Start independent tasks before waiting so they can run in parallel. Share verified findings with the user yourself.',
@@ -1750,7 +1774,7 @@ const server = createServer((request, response) => {
       response.writeHead(404).end()
       return
     }
-    const { message, attachments, deliveryGuidance, management, connectorTools, groupFiles, groupQuestions, speechTool } = await readPrompt(request)
+    const { message, attachments, groupFiles, groupQuestions, ...options } = await readPrompt(request)
     if (groupTurn && !(runtime instanceof SdkAgentRuntime)) throw new Error('Group turns require the Pi runtime')
     if (!groupTurn) await ensureRuntimeReady()
     if (groupTurn && activeGroupTurn) throw new Error('A group turn is already running')
@@ -1769,12 +1793,12 @@ const server = createServer((request, response) => {
       const groupRuntime = new SdkAgentRuntime(worker, { files: groupFiles, questions: groupQuestions })
       activeGroupTurn = groupRuntime
       try {
-        await groupRuntime.prompt(message, response, abortController.signal, attachments, deliveryGuidance, management, false, speechTool)
+        await groupRuntime.prompt(message, response, abortController.signal, attachments, { ...options, connectorTools: false, skillTools: false })
       } finally {
         activeGroupTurn = undefined
         await groupRuntime.disposeGroupTurn()
       }
-    } else if (runtime instanceof SdkAgentRuntime) await runtime.prompt(message, response, abortController.signal, attachments, deliveryGuidance, management, connectorTools, speechTool)
+    } else if (runtime instanceof SdkAgentRuntime) await runtime.prompt(message, response, abortController.signal, attachments, options)
     else await runtime.prompt(message, response, abortController.signal, attachments)
     response.end()
   })().catch((error) => {

@@ -11,6 +11,9 @@ export type BotWorkflow = {
   enabled: boolean
 }
 
+export type BotRuntimeSkill = { id: string; name: string; description: string }
+export type BotRuntimeSkillsResult = { status: 'ok'; skills: BotRuntimeSkill[] } | { status: 'asleep' | 'unavailable' | 'invalid' }
+
 export type BotWorkflowAction =
   | { action: 'list' }
   | ({ action: 'create' } & WorkflowFields)

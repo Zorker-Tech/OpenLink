@@ -4,7 +4,7 @@ import { AgentAvatar } from '@zorker/avatar'
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { BotConversationOutline } from '@/components/bot/bot-conversation-outline'
 import { BotTaskPanel } from '@/components/bot/bot-task-panel'
-import { BotWorkflowPanel } from '@/components/bot/bot-workflow-panel'
+import { BotInstructionPanel, BotRuntimeSkillCatalog } from '@/components/bot/bot-instruction-panel'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import type { BotInspirationState, BotRoutine, BotSummary } from '@/lib/bot-types'
 import type { BotTranscriptEntry } from '@/lib/bot-transcript'
@@ -17,10 +17,6 @@ import {
   FileText,
   FolderOpen,
   Image,
-  Globe,
-  MessageSquare,
-  Monitor,
-  Terminal,
   Trash2,
   Users,
   X,
@@ -221,6 +217,7 @@ export function BotDetailsPane({
   const [tab, setTab] = useState<DetailsTab>('activity')
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
   const [showAllAttachments, setShowAllAttachments] = useState(false)
+  const [showAbout, setShowAbout] = useState(false)
   const [showUsage, setShowUsage] = useState(false)
   const [memories, setMemories] = useState<MemoryRow[] | null>(null)
   const [memoriesError, setMemoriesError] = useState<string | null>(null)
@@ -240,6 +237,7 @@ export function BotDetailsPane({
   useEffect(() => {
     setLibraryFilter('all')
     setShowAllAttachments(false)
+    setShowAbout(false)
     setShowUsage(false)
     setMemories(null)
     setMemoriesError(null)
@@ -490,7 +488,7 @@ export function BotDetailsPane({
                       </span>
                     </div>
                 </Section>}
-                <details className="bot-profile-disclosure">
+                <details className="bot-profile-disclosure" open={showAbout} onToggle={event => setShowAbout(event.currentTarget.open)}>
                   <summary>About and capabilities</summary>
                   <div className="space-y-5 px-3 pb-3 pt-1">
                     <Section id="bot-details-about" title="About">
@@ -517,33 +515,12 @@ export function BotDetailsPane({
                         </div>
                       </div>
                     </Section>
-                    <div className="space-y-3">
-                      <Section id="bot-details-skills" title="Skills">
-                        <div className="divide-y divide-[var(--app-border)] rounded-lg border border-[var(--app-control-border)] bg-[var(--app-surface)]">
-                          {[
-                            { icon: <Globe className="size-4" />, name: 'Web', detail: 'Search, read and automate pages in a real browser.' },
-                            { icon: <Terminal className="size-4" />, name: 'Code & shell', detail: 'Read and edit files, run commands, build and test.' },
-                            { icon: <Monitor className="size-4" />, name: 'Desktop', detail: 'Operate apps and windows on its own computer.' },
-                            { icon: <MessageSquare className="size-4" />, name: 'Messaging', detail: 'Send a message when there is something worth saying.' },
-                            { icon: <Users className="size-4" />, name: 'Team', detail: 'Hand a task to another Bot when it is a better fit.' },
-                            { icon: <FileText className="size-4" />, name: 'Files', detail: 'Create documents, reports and previews in the workspace.' },
-                          ].map((skill) => (
-                            <div className="flex items-start gap-3 px-3 py-2.5" key={skill.name}>
-                              <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--app-active)] text-[var(--app-muted)]">
-                                {skill.icon}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-[13px] font-medium leading-4 text-[var(--app-foreground)]">{skill.name}</p>
-                                <p className="mt-0.5 text-[12px] leading-4 text-[var(--app-muted)]">{skill.detail}</p>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </Section>
-                      <p className="px-0.5 text-[12px] leading-4 text-[var(--app-muted)]">
-                        Skills are the capabilities this Bot can use while it works. The runtime exposes them to every turn.
-                      </p>
-                    </div>
+                    {bot.kind === 'bot' ? <Section id="bot-details-skills" title={t('技能')}>
+                      {showAbout ? <>
+                        <BotInstructionPanel botId={bot.id} library="skills" />
+                        <BotRuntimeSkillCatalog botId={bot.id} onOpenComputer={onOpenComputer} />
+                      </> : null}
+                    </Section> : null}
                     <Section id="bot-details-channels" title="Channels">
                       <div className="flex items-start gap-3 rounded-lg border border-[var(--app-control-border)] bg-[var(--app-surface)] px-3.5 py-3">
                         <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-[var(--app-active)] text-[13px] font-semibold text-[var(--app-muted)]">#</span>
@@ -661,7 +638,7 @@ export function BotDetailsPane({
             {tab === 'library' ? (
               <>
                 {bot.kind === 'bot' ? <Section id="bot-library-workflows" title={t('工作流')}>
-                  <BotWorkflowPanel botId={bot.id} />
+                  <BotInstructionPanel botId={bot.id} library="workflows" />
                 </Section> : null}
                 <div aria-label="Attachment type" className="bot-library-filters" role="group">
                   {LIBRARY_FILTERS.map(({ value, label }) => (

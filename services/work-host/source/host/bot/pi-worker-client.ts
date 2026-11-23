@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { BotRuntimeBinding } from "./bot-runtime-store.ts";
 import type { prepareBotWorkerAttachments } from './bot-attachments.ts';
 import { parseObservationBatch, type ObservationBatch } from '../inspiration/inspiration-observations.ts';
+import type { BotRuntimeSkill } from '../../shared/bot-workflows.ts';
 
 const PROMPT_CONNECT_TIMEOUT_MS = 60_000;
 const CANCEL_TIMEOUT_MS = 5_000;
@@ -25,6 +26,8 @@ export interface PiWorkerPromptInput {
   })[];
   readonly deliveryGuidance?: string;
   readonly connectorTools?: boolean;
+  readonly skillTools?: boolean;
+  readonly skillHints?: string;
   readonly speechTool?: boolean;
   readonly management?: boolean;
   readonly groupFiles?: boolean;
@@ -88,6 +91,7 @@ export class PiWorkerClient {
           message: input.message,
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
           ...(input.connectorTools ? { connectorTools: true } : {}),
+          ...(input.skillTools ? { skillTools: true, skillHints: input.skillHints } : {}),
           ...(input.speechTool ? { speechTool: true } : {}),
           ...(input.management ? { management: true } : {}),
           ...(input.groupFiles ? { groupFiles: true } : {}),
@@ -115,6 +119,23 @@ export class PiWorkerClient {
       );
     }
     return response;
+  }
+
+  async skills(): Promise<BotRuntimeSkill[]> {
+    const response = await fetch(`${this.binding.workerUrl}/v1/resources?scope=skill`, {
+      headers: this.headers(), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8_000),
+    });
+    if (!response.ok) throw new PiWorkerError('The Bot skill catalog is unavailable', response.status, true);
+    const { skills } = await response.json() as { skills?: unknown };
+    if (!Array.isArray(skills)) throw new PiWorkerError('The Bot skill catalog is invalid', 502, true);
+    const list = new Map<string, BotRuntimeSkill>();
+    for (const entry of skills.slice(0, 1_000)) {
+      if (entry === null || typeof entry !== 'object') continue;
+      const { id, name, description } = entry as Record<string, unknown>;
+      if (typeof id !== 'string' || id.length > 256 || typeof name !== 'string' || !name || name.length > 256 || typeof description !== 'string') continue;
+      list.set(id, { id, name, description: description.slice(0, 1_536) });
+    }
+    return [...list.values()];
   }
 
   async resolveManagement(id: string, result: Record<string, unknown>, groupMember: boolean): Promise<void> {

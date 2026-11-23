@@ -21,6 +21,7 @@ import { createPiBotRunStep } from "./bot/pi-bot-runner.ts"
 import type { BotGroupAttachmentAccess } from "./bot/bot-attachments.ts"
 import { createBotManagementClient } from './bot/bot-management-client.ts'
 import { PiWorkerClient } from "./bot/pi-worker-client.ts"
+import { BotWorkflowStore } from './workflows/bot-workflow-store.ts'
 import { generateFirstBotReply } from "./bot/first-bot-reply.ts"
 import { InspirationRuntime } from "./inspiration/inspiration-runtime.ts"
 import { InspirationStore } from "./inspiration/inspiration-store.ts"
@@ -115,6 +116,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
           const manageBot = createBotManagementClient(() => botRuntimeStore.read(binding.agentId))
           const groupMember = (options as SlateAgentRunnerOptions).isGroupMemberTurn === true
           const connectors = botRuntime.connectors
+          const skills = new BotWorkflowStore(join(botRuntimeStore.rootDir, binding.agentId), 'skills')
           return new SlateAgentRunner({
             ...botOptions,
             isBotRunner: true,
@@ -127,7 +129,17 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               ...(synthesizeSpeech ? { synthesizeSpeech } : {}),
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
+              skillCatalog: () => skills.enabledSkills(),
               manageBot: async (id, parameters, signal) => {
+                if (parameters.kind === 'bot-skill') {
+                  if (groupMember) return { status: 'unavailable' }
+                  if (parameters.action === 'list') return { status: 'ok', skills: skills.enabledSkills() }
+                  if (parameters.action !== 'read' || typeof parameters.id !== 'string') return { status: 'invalid' }
+                  const skill = skills.get(parameters.id)
+                  return skill?.isEnabledForAgent
+                    ? { status: 'ok', name: skill.name, description: skill.description, instructions: skill.body }
+                    : { status: 'not-found' }
+                }
                 if (parameters.kind === 'subagent') {
                   return groupMember ? { status: 'unavailable' } : subagents.handle(binding.agentId, parameters, signal, id)
                 }

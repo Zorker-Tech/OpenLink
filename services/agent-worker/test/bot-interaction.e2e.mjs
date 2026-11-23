@@ -14,6 +14,9 @@ const fields = [
 ]
 const vault = process.argv.includes('--vault')
 const meeting = process.argv.includes('--meeting')
+const skill = process.argv.includes('--skill')
+const skillName = 'Release review'
+const skillHints = JSON.stringify({ id: 'release-review', name: skillName, description: 'Evaluate release notes.' })
 const meetingId = randomUUID()
 const vaultFill = process.argv.includes('--vault-fill')
 const groupSpeech = process.argv.includes('--group-speech')
@@ -43,6 +46,8 @@ const model = createServer((request, response) => {
     for await (const chunk of request) chunks.push(chunk)
     const body = JSON.parse(Buffer.concat(chunks).toString())
     assert.equal(body.tools.some(tool => tool.function?.name === 'SendVoiceMessage'), speech)
+    assert.equal(body.tools.some(tool => tool.function?.name === 'UseBotSkill'), skill)
+    assert.equal(body.messages.some(message => message.role === 'system' && String(message.content).includes(skillHints)), skill)
     if (attachment) {
       assert(body.messages.some(message => message.role === 'user' && JSON.stringify(message.content).includes(voiceText)))
     }
@@ -58,6 +63,7 @@ const model = createServer((request, response) => {
     if (meeting) assert(body.tools.some(tool => tool.function?.name === 'ReadMeeting'))
     resumed = body.messages.some(message => message.role === 'tool' && (attachment
       ? String(message.content).includes('File attached.')
+      : skill ? String(message.content).includes('Check the published release notes.')
       : meeting ? String(message.content).includes(voiceText)
       : speech ? String(message.content).includes('"status":"sent"')
         : vaultFill ? String(message.content).includes('"outcome":"filled"')
@@ -66,6 +72,7 @@ const model = createServer((request, response) => {
     const call = {
       index: 0, id: 'call_form_fixture', type: 'function',
       function: attachment ? { name: 'SendFile', arguments: JSON.stringify({ path: 'output.txt' }) }
+        : skill ? { name: 'UseBotSkill', arguments: JSON.stringify({ action: 'read', id: 'release-review' }) }
         : meeting ? { name: 'ReadMeeting', arguments: JSON.stringify({ meetingId, index: 0 }) }
         : speech ? { name: 'SendVoiceMessage', arguments: JSON.stringify({ message: voiceText }) }
         : vaultFill
@@ -131,6 +138,11 @@ try {
     signal: AbortSignal.timeout(12_000),
   })
   const interactionPath = groupForm ? '/v1/group/extension-ui-response' : '/v1/extension-ui-response'
+  if (skill) {
+    const response = await fetch(origin + '/v1/resources?scope=skill', { headers: { Authorization: 'Bearer ' + token } })
+    assert.equal(response.status, 200)
+    assert((await response.json()).skills.some(entry => entry.name === 'skill-authoring'))
+  }
   const response = await post(groupAttachment || groupForm || groupSpeech ? '/v1/group/events' : '/v1/events', attachment ? {
     message: 'Read the note and send me output.txt.',
     ...(groupAttachment ? { groupFiles: true } : {}),
@@ -139,7 +151,7 @@ try {
         sizeBytes: inputBytes.length, sha256: createHash('sha256').update(inputBytes).digest('hex'), contentBase64: inputBytes.toString('base64') },
       { type: 'text', mediaType: 'text/plain', filename: 'Voice message transcription', text: voiceText },
     ],
-  } : { message: meeting ? 'Read the meeting ' + meetingId : speech ? 'Please send a voice reply.' : vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}), ...(speech ? { speechTool: true } : {}), ...(groupSpeech ? { groupFiles: true } : {}) })
+  } : { message: skill ? 'Read the release review skill.' : meeting ? 'Read the meeting ' + meetingId : speech ? 'Please send a voice reply.' : vaultFill ? 'Use the authorized login.' : vault ? 'Let me save this website login.' : 'Ask for project details in a form.', ...(groupForm ? { groupQuestions: true } : {}), ...(skill || groupForm ? { skillTools: true, skillHints } : {}), ...(speech ? { speechTool: true } : {}), ...(groupSpeech ? { groupFiles: true } : {}) })
   assert.equal(response.status, 200)
   let pending = ''
   let asked = false
@@ -200,11 +212,18 @@ try {
           id: event.id, result: { status: 'done', speech: { status: 'transcribed', text: voiceText } },
         })).ok
       }
+      if (skill && event.type === 'openlink_bot_management' && event.parameters?.kind === 'bot-skill') {
+        assert.deepEqual(event.parameters, { kind: 'bot-skill', action: 'read', id: 'release-review' })
+        asked = true
+        answered = (await post('/v1/management/resolve', {
+          id: event.id, result: { status: 'ok', name: skillName, instructions: 'Check the published release notes.' },
+        })).ok
+      }
     }
   }
   assert(asked && answered && resumed, 'Expected the model turn to resume after tool delivery')
   if (attachment) assert.deepEqual(await readFile(join(workspace, '.openlink', 'uploads', uploadId, 'note.txt')), inputBytes)
-  console.log(attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : meeting ? 'Pi read the meeting transcript and resumed.' : speech ? `Pi ${groupSpeech ? 'group' : 'direct'} spoken reply and receipt passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
+  console.log(skill ? 'Pi listed its loaded resources and read the private skill during a turn.' : attachment ? `Pi ${groupAttachment ? 'group' : 'direct'} attachment transport and SendFile passed.` : meeting ? 'Pi read the meeting transcript and resumed.' : speech ? `Pi ${groupSpeech ? 'group' : 'direct'} spoken reply and receipt passed.` : vaultFill ? 'Pi vault fill uses a status-only response.' : vault ? 'Pi vault request and receipt-only continuation passed.' : `Pi ${groupForm ? 'group' : 'direct'} form request, validation, and continuation passed.`)
 } finally {
   worker.kill('SIGTERM')
   await Promise.race([exited, delay(2000)])

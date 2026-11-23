@@ -284,10 +284,11 @@ export class WorkflowCommands {
     await this.tm.sendPrompt(`@${workflow.name}`, { agentId, richText: JSON.stringify(workflowReferenceDocument(workflow)) });
   }
 
-  async configureBotWorkflows(agentId: string, input: BotWorkflowAction): Promise<BotWorkflowResult> {
+  async configureBotWorkflows(agentId: string, input: BotWorkflowAction, library: 'workflows' | 'skills' = 'workflows'): Promise<BotWorkflowResult> {
     if (!this.tm.sessionStore.agentExists(agentId)) return { status: 'not-found' };
-    const store = new BotWorkflowStore(this.tm.sessionStore.getAgentDir(agentId));
+    const store = new BotWorkflowStore(this.tm.sessionStore.getAgentDir(agentId), library);
     if (input.action !== 'run') return store.change(input);
+    if (library === 'skills') return { status: 'invalid' };
     const clientNonce = `workflow-${createHash('sha256').update(JSON.stringify([agentId, input.id, input.nonce])).digest('hex')}`;
     const receiptKey = { accountSlot: HOST_ACCOUNT_SLOT, clientNonce };
     const original = this.tm.acceptanceLedger.lookup(receiptKey);

@@ -3,14 +3,14 @@ import { AgentWorkflowAccess } from '../agents/agent-workflow-enablement.ts'
 import { GlobalWorkflowLibrary } from './workflow-library.ts'
 import { workflowFromLibraryRecord } from './workflow-store-sources.ts'
 import { deriveWorkflowNameFromUrl, liveWorkflowSpecFromSource, workflowSpecFromMarkdown, type WorkflowRecord, type WorkflowSpec } from '../../shared/workflow-model.ts'
-import { WORKFLOW_INJECTED_BODY_LIMIT, type BotWorkflow, type BotWorkflowAction, type BotWorkflowResult } from '../../shared/bot-workflows.ts'
+import { WORKFLOW_INJECTED_BODY_LIMIT, type BotRuntimeSkill, type BotWorkflow, type BotWorkflowAction, type BotWorkflowResult } from '../../shared/bot-workflows.ts'
 
 export class BotWorkflowStore {
   private readonly library: GlobalWorkflowLibrary
   private readonly access: AgentWorkflowAccess
 
-  constructor(agentDirectory: string) {
-    const directory = join(agentDirectory, 'bot-workflows')
+  constructor(agentDirectory: string, library: 'workflows' | 'skills' = 'workflows') {
+    const directory = join(agentDirectory, `bot-${library}`)
     this.library = new GlobalWorkflowLibrary(directory)
     this.access = new AgentWorkflowAccess(directory)
   }
@@ -24,6 +24,11 @@ export class BotWorkflowStore {
     return this.library.list().map(({ id, name, description, body, sourceRef }) => ({
       id, name, description, body, sourceRef, enabled: this.access.isWorkflowEnabled(id),
     }))
+  }
+
+  enabledSkills(): BotRuntimeSkill[] {
+    return this.library.list().filter(skill => this.access.isWorkflowEnabled(skill.id))
+      .map(({ id, name, description }) => ({ id, name, description }))
   }
 
   change(input: Exclude<BotWorkflowAction, { action: 'run' }>): BotWorkflowResult {
