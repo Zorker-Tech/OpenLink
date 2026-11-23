@@ -25,6 +25,7 @@ const proactiveText = 'The fixture has a documented rollback check, but no match
 const firstReplyText = 'Hi! What would you like to work on?'
 const genericReplyPrompt = 'Reply without a useful quick result'
 const slowQuickReplyPrompt = 'Wait for the full result if the fast reply is late'
+const inactiveReplyPrompt = 'Verify a queued reply while another conversation is active'
 const completeFirstReplyPrompt = 'How many minutes are in an hour?'
 const completeFirstReplyText = 'An hour has 60 minutes.'
 const privateGroupDraft = 'This draft must never reach the public group.'
@@ -149,6 +150,7 @@ const substrate = createServer((request, response) => {
         assert(temperature === 0.85 && maxTokens === 192, 'The first-response completion did not use its own sampling options')
         assert(systemPrompt.includes('in the user’s language') && latencySensitive, 'The first-reply request did not select the latency-sensitive path')
         const finished = dialogue.latestUserMessage === completeFirstReplyPrompt
+        if (dialogue.latestUserMessage === inactiveReplyPrompt) return json(response, 200, { text: '' })
         if (dialogue.latestUserMessage === burstPrompt) {
           await delay(200)
           return json(response, 200, { text: JSON.stringify({ m: 'I’ll check each queued request', f: true, e: null }) })
@@ -200,6 +202,7 @@ const substrate = createServer((request, response) => {
         response.write(`${JSON.stringify({ type: 'send-message', message: { content: 'I verified the first checkpoint.' } })}\n`)
       }
       if (body.message === genericReplyPrompt) await delay(150)
+      if (body.message === inactiveReplyPrompt) await delay(250)
       if (body.message.startsWith('[inspiration]')) {
         assert(body.management === true, 'Proactive turns do not have the management tool')
         response.write(`${JSON.stringify({ type: 'openlink_bot_management', id: 'proactive-tool-call', parameters: {
@@ -419,6 +422,21 @@ try {
       revision: 'smoke-revision',
     },
   })
+  await request(baseUrl, 'openAgent', { id: agentId })
+  const inactiveReceipt = await request(baseUrl, 'sendPrompt', {
+    agentId: secondAgentId, prompt: inactiveReplyPrompt, acceptOnly: true,
+    requireQuickBotReply: true, clientNonce: 'inactive-reply-fixture',
+  })
+  assert(inactiveReceipt.accepted, 'The inactive Bot did not accept the send')
+  const inactiveReplyDeadline = Date.now() + 5_000
+  let inactiveEntries = []
+  while (Date.now() < inactiveReplyDeadline) {
+    inactiveEntries = await request(baseUrl, 'getAgentTranscript', { id: secondAgentId })
+    if (inactiveEntries.some(entry => entry.kind === 'send-message' && entry.message?.content === assistantText)) break
+    await delay(50)
+  }
+  assert(inactiveEntries.some(entry => entry.kind === 'send-message' && entry.message?.content === assistantText), 'The inactive Bot lost its reply after accepting the send')
+
   const group = await request(baseUrl, 'createGroup', {
     name: 'Smoke Group',
     description: 'Group control-plane verification',

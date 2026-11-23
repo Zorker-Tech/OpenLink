@@ -779,11 +779,14 @@ export class TurnRuntime {
           );
           if (activeAgentKey != null) void this.tm.roster.emitAgentUpdate(activeAgentKey);
         } else {
-          runSession.db.appendTranscriptEntry(transcriptEntry);
+          if (runSession.db.appendTranscriptEntry(transcriptEntry) === false) {
+            throw new Error("Could not save the agent reply to its conversation");
+          }
           this.tm.ackObligations.fulfillAckObligation(
             runSession.id,
             agentUpdate.ackToken,
           );
+          this.tm.roster.emit({ type: "appended", entry: transcriptEntry }, runSession.id);
           this.tm.sessionStore.markSessionActivity(runSession);
           void this.tm.roster.emitAgentUpdate(runSession.id);
         }

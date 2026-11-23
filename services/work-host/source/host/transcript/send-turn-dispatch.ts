@@ -184,7 +184,10 @@ export async function dispatchUserTurn(
     recoveryBreaks.set(liveSession.id, epoch);
   }
 
-  if (!args.queueUserTurn) supersedeActiveRuns(transcriptManager, liveSession, agentRunner, carriesRecovery, acceptedAt, wasRunning);
+  // Acceptance and execution hold the session independently. The send can
+  // return while a queued turn still needs an off-screen transcript open.
+  if (args.queueUserTurn) transcriptManager.runLifecycle.beginSessionRun(liveSession);
+  else supersedeActiveRuns(transcriptManager, liveSession, agentRunner, carriesRecovery, acceptedAt, wasRunning);
   const ackToken = transcriptManager.ackObligations.mintAckRunToken(liveSession.id);
   const queueStartEpochMs = Date.now();
   const queueStartPerfMs = performance.now();
