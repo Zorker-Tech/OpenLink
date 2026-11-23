@@ -15,6 +15,12 @@ export type AppTranscriptProps = {
     replyTargetId?: string;
     unreadAfter?: number;
     renderMessage?: (content: string) => ReactNode;
+    getAttachmentUrl?: (entry: Extract<TranscriptEntry, {
+        kind: 'agent-message' | 'user-message';
+    }>) => string | undefined;
+    renderConfirmation?: (entry: Extract<TranscriptEntry, {
+        kind: 'confirmation';
+    }>) => ReactNode;
     renderPrompt?: (content: string) => ReactNode;
     renderGroupAuthor?: (author: {
         id: string;
@@ -42,5 +48,5 @@ export type AppTranscriptProps = {
         kind: 'agent-message' | 'user-message';
     }>) => (() => void) | undefined;
 };
-export declare function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }: AppTranscriptProps): import("react").JSX.Element;
+export declare function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }: AppTranscriptProps): import("react").JSX.Element;
 //# sourceMappingURL=AppTranscript.d.ts.map

@@ -19,6 +19,13 @@ export type AppComposerProps = {
     onChange: (value: string) => void;
     onSend: () => void;
     onCreateRoutine?: () => void;
+    attachments?: {
+        names: string[];
+        pickLabel: string;
+        removeLabel: (name: string) => string;
+        onAdd: (files: File[]) => void;
+        onRemove: (index: number) => void;
+    };
 };
-export declare function AppComposer({ displayName, disabled, showRoutine, showVoice, status, reply, replyPlaceholder, groupMembers, value, onChange, onSend, onCreateRoutine, }: AppComposerProps): import("react").JSX.Element;
+export declare function AppComposer({ displayName, disabled, showRoutine, showVoice, status, reply, replyPlaceholder, groupMembers, value, onChange, onSend, onCreateRoutine, attachments, }: AppComposerProps): import("react").JSX.Element;
 //# sourceMappingURL=AppComposer.d.ts.map

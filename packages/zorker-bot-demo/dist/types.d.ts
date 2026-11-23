@@ -99,16 +99,31 @@ export type ActivityEntry = {
         status: 'running' | 'done' | 'failed';
     };
 };
+export type ConfirmationField = {
+    id: string;
+    label: string;
+    kind: 'text' | 'textarea' | 'select';
+    required?: boolean;
+    options?: string[];
+    placeholder?: string;
+};
 export type ConfirmationEntry = {
     kind: 'confirmation';
     id: string;
     timestampMs: number;
+    author?: {
+        id: string;
+        name: string;
+    };
     confirmation: {
         id: string;
         title: string;
         message?: string;
         options?: string[];
-        inputKind?: 'confirm' | 'select' | 'input' | 'editor';
+        inputKind?: 'confirm' | 'select' | 'input' | 'editor' | 'form' | 'vault-login';
+        fields?: ConfirmationField[];
+        placeholder?: string;
+        vaultOrigin?: string;
         status: 'pending' | 'answered';
     };
 };

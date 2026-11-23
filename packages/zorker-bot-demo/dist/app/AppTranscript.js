@@ -24,12 +24,19 @@ const EMPTY_SUGGESTIONS = [
     'Triage my inbox and flag what needs me',
     'Prep me for tomorrow’s meetings',
 ];
-export function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }) {
+export function AppTranscript({ entries, pending, status, screen, cardStatus, assetBase, session, displayName, locale, replyTargetId, unreadAfter, renderMessage, getAttachmentUrl, renderConfirmation, renderPrompt, renderGroupAuthor, renderGroupAvatar, renderReplyReference, renderMessageActions, renderMessageMenu, transcriptRef, onScroll, onOpenComputer, onTakeOver, onFinishComputer, onSuggestion, onReact, getReplyAction, }) {
     const agent = sessionToAgent(session, displayName);
     const timeZone = useSyncExternalStore(subscribeToTimeZone, browserTimeZone, serverTimeZone);
     const day = useMemo(() => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone }), [timeZone]);
     const dateTime = locale && createTimelineTimeFormatter(locale, day, Date.now());
     const rows = useMemo(() => foldTimeline(entries, day, unreadAfter), [entries, day, unreadAfter]);
+    const renderMemberEntry = (content, author, position = 'single') => {
+        if (!session.isGroup || !author?.name)
+            return content;
+        const startsRun = position === 'single' || position === 'start';
+        const endsRun = position === 'single' || position === 'end';
+        return (_jsxs("div", { className: "zbd-app-author-run", children: [_jsx("div", { className: "zbd-app-author-gutter", children: endsRun ? renderGroupAvatar?.(author) ?? _jsx("span", { "aria-hidden": "true", className: "zbd-app-author-fallback", children: Array.from(author.name)[0] }) : null }), _jsxs("div", { className: "zbd-app-author-messages", children: [startsRun ? _jsx("div", { className: "zbd-app-group-author", children: renderGroupAuthor?.(author) ?? author.name }) : null, content] })] }));
+    };
     const renderEntry = (entry, groupPosition) => {
         switch (entry.kind) {
             case 'system':
@@ -39,16 +46,12 @@ export function AppTranscript({ entries, pending, status, screen, cardStatus, as
             case 'activity':
                 return _jsx(ActivityCard, { entry: entry });
             case 'confirmation':
-                return _jsx(ConfirmationCard, { entry: entry });
+                return renderMemberEntry(renderConfirmation ? renderConfirmation(entry) : _jsx(ConfirmationCard, { entry: entry }), entry.author);
             case 'agent-message':
             case 'user-message': {
                 const author = session.isGroup && entry.kind === 'agent-message' ? entry.author : undefined;
-                const message = (_jsxs(_Fragment, { children: [entry.replyTo && renderReplyReference ? _jsx("div", { className: "zbd-app-message-reference", "data-side": entry.kind === 'user-message' ? 'user' : 'agent', children: renderReplyReference(entry) }) : null, _jsx(MessageBubble, { assetBase: assetBase, entry: entry, groupPosition: groupPosition, onReact: onReact, onReply: getReplyAction?.(entry), renderActions: renderMessageActions, renderContent: renderMessage, renderUserContent: renderPrompt, renderMenu: renderMessageMenu })] }));
-                if (!author?.name)
-                    return message;
-                const startsRun = groupPosition === 'single' || groupPosition === 'start';
-                const endsRun = groupPosition === 'single' || groupPosition === 'end';
-                return (_jsxs("div", { className: "zbd-app-author-run", children: [_jsx("div", { className: "zbd-app-author-gutter", children: endsRun ? renderGroupAvatar?.(author) ?? _jsx("span", { "aria-hidden": "true", className: "zbd-app-author-fallback", children: Array.from(author.name)[0] }) : null }), _jsxs("div", { className: "zbd-app-author-messages", children: [startsRun ? _jsx("div", { className: "zbd-app-group-author", children: renderGroupAuthor?.(author) ?? author.name }) : null, message] })] }));
+                const message = (_jsxs(_Fragment, { children: [entry.replyTo && renderReplyReference ? _jsx("div", { className: "zbd-app-message-reference", "data-side": entry.kind === 'user-message' ? 'user' : 'agent', children: renderReplyReference(entry) }) : null, _jsx(MessageBubble, { assetBase: assetBase, attachmentUrl: entry.attachment ? getAttachmentUrl?.(entry) : undefined, entry: entry, groupPosition: groupPosition, onReact: onReact, onReply: getReplyAction?.(entry), renderActions: renderMessageActions, renderContent: renderMessage, renderUserContent: renderPrompt, renderMenu: renderMessageMenu })] }));
+                return renderMemberEntry(message, author, groupPosition);
             }
         }
     };
@@ -67,6 +70,6 @@ export function AppTranscript({ entries, pending, status, screen, cardStatus, as
                     const divider = unread ? _jsx("div", { className: "zbd-timeline-unread", role: "separator", "aria-label": "Unread messages", children: "Unread messages" }) : null;
                     const renderGroupedEntries = () => grouped.map((member, offset) => (_jsx("div", { "data-entry-id": member.id, "data-reply-target": member.id === replyTargetId ? '' : undefined, children: renderEntry(member, offset === 0 ? 'start' : offset === grouped.length - 1 ? 'end' : 'middle') }, member.id)));
                     const visible = kind === 'tools' ? (_jsxs("details", { className: "zbd-tool-run", children: [_jsx("summary", { children: grouped.length === 1 ? 'Tool activity' : `${grouped.length} tool steps` }), _jsx("div", { className: "zbd-timeline-group", children: renderGroupedEntries() })] })) : grouped.length > 1 ? (_jsx("div", { className: "zbd-timeline-group", role: "group", "aria-label": kind === 'attachments' ? 'Attachments' : 'Routine updates', children: renderGroupedEntries() })) : renderEntry(entry, groupPosition);
-                    return (_jsxs("div", { className: session.isGroup && entry.kind === 'agent-message' && entry.author?.name ? 'zbd-entry zbd-app-group-entry' : 'zbd-entry', "data-entry-id": grouped.length === 1 && kind !== 'tools' ? entry.id : undefined, "data-reply-target": grouped.length === 1 && entry.id === replyTargetId ? '' : undefined, "data-has-timestamp": timestamp !== undefined ? '' : undefined, "data-same-group": joinsPrevious ? '' : undefined, children: [time, divider, visible] }, entry.id));
+                    return (_jsxs("div", { className: session.isGroup && (entry.kind === 'agent-message' || entry.kind === 'confirmation') && entry.author?.name ? 'zbd-entry zbd-app-group-entry' : 'zbd-entry', "data-entry-id": grouped.length === 1 && kind !== 'tools' ? entry.id : undefined, "data-reply-target": grouped.length === 1 && entry.id === replyTargetId ? '' : undefined, "data-has-timestamp": timestamp !== undefined ? '' : undefined, "data-same-group": joinsPrevious ? '' : undefined, children: [time, divider, visible] }, entry.id));
                 }), pending ? (_jsx("div", { className: "zbd-entry", children: _jsx(PendingRow, { assetBase: assetBase, pending: pending }) })) : null, status ? (_jsx("div", { className: "zbd-entry zbd-app-task-status", children: status })) : null, entries.length === 0 && !pending && !status ? (_jsxs("div", { className: "zbd-app-empty", children: [_jsx("span", { className: "zbd-app-empty-avatar", children: _jsx(AgentAvatar, { agent: agent, assetBase: assetBase, className: session.isDraft ? 'zbd-app-avatar-new' : undefined, size: 52 }) }), _jsx("h2", { children: "What should this agent take off your plate?" }), _jsx("p", { children: "Give it a real outcome. It can work across your tools and come back with something finished." }), _jsx("div", { className: "zbd-app-empty-suggestions", children: EMPTY_SUGGESTIONS.map((suggestion) => (_jsx("button", { className: "zbd-app-empty-suggestion", onClick: () => onSuggestion(suggestion), type: "button", children: suggestion }, suggestion))) })] })) : null] }) }));
 }
