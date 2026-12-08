@@ -30,6 +30,7 @@ export interface DispatchUserTurnArgs {
   readonly richText?: unknown;
   readonly preparedWorkflowPrompt?: string;
   readonly teachWorkflow?: boolean;
+  readonly personalMemory?: boolean;
   readonly composedAtMs?: number;
   readonly enterEpochMs?: number;
   readonly clientNonce?: string;
@@ -205,7 +206,8 @@ export async function dispatchUserTurn(
         agentRunner,
         promptForRun,
         { ...buildTurnRunOptions({ richText: richContent, selectedImages: imageInputs, selectedVideos: videoInputs, fileAttachmentPaths: attachmentPaths, attachedFileSizes: attachmentSizes, attachmentNames, messageId: userEntryId, recentUserMessages, replyContext: replyInfo, isFork: forking, traceCtx: traceContext, enterEpochMs: enterAt, queueStartEpochMs, queueStartPerfMs, clientNonce: nonceValue, ackToken }),
-          ...(args.teachWorkflow ? { teachWorkflow: true } : {}) },
+          ...(args.teachWorkflow ? { teachWorkflow: true } : {}),
+          ...(args.personalMemory ? { personalMemory: true } : {}) },
         epoch ?? nextEpoch(liveSession),
       ),
     {

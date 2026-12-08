@@ -6,7 +6,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { DebouncePolicy } from "../extensions/scheduling.ts";
-import { MEMORY_PROFILE_PROMPT_LIMIT, formatMemoryDate, memoryDedupeKey, normalizeMemoryContent } from "../runner/slate-memory.ts";
+import { MEMORY_PROFILE_PROMPT_LIMIT, MEMORY_UI_LIMIT, formatMemoryDate, memoryDedupeKey, normalizeMemoryContent, selectRelevantMemories } from "../runner/slate-memory.ts";
+import { BOT_MEMORY_CONTEXT_CHARS } from '../../shared/bot-memory-import.ts';
 import { WatchedDirectory } from "../watched-directory.ts";
 import type { AgentProjectMembershipStore } from "./project-membership.ts";
 
@@ -100,6 +101,31 @@ export class FileMemoryStore {
     if (this.dreaming?.isEnabled()) { this.removeTombstone(normalized); this.removeOrigins(normalized); this.writeOrigin(normalized, "explicit"); }
     return { id: memoryIdFor(normalized), content: normalized, createdAt, kind };
   }
+  importProfileFacts(facts: readonly string[], createdAt: number): { added: number; duplicates: number } {
+    const existing = new Set(this.facts().map(fact => memoryDedupeKey(fact.content)));
+    const added: string[] = [];
+    for (const content of facts) {
+      const normalized = normalizeMemoryContent(content);
+      if (!normalized) continue;
+      const key = memoryDedupeKey(normalized);
+      if (existing.has(key)) continue;
+      existing.add(key);
+      added.push(normalized);
+    }
+    if (added.length) {
+      let base = PROFILE_HEADER;
+      try { base = readFileSync(this.profileFile, 'utf8') || PROFILE_HEADER; }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+      if (this.dreaming?.isEnabled()) for (const fact of added) {
+        this.removeTombstone(fact);
+        this.removeOrigins(fact);
+        this.writeOrigin(fact, 'explicit');
+      }
+      const lines = added.map(content => serializeFactLine(content, createdAt)).join('\n');
+      this.dir.writeFileAtomic(this.profileFile, `${base}${base.endsWith('\n') ? '' : '\n'}${lines}\n`);
+    }
+    return { added: added.length, duplicates: facts.length - added.length };
+  }
   removeMemoryByContent(content: string): boolean { const normalized = normalizeMemoryContent(content); return normalized ? this.removeMemory(memoryIdFor(normalized)) : false; }
   removeMemory(id: string): boolean {
     for (const rememberedFact of this.facts()) {
@@ -164,6 +190,28 @@ export class MemoryService {
   agentHasContent(agentDir: string): boolean { return agentMemoryHasContent(agentDir); }
   enableMemorySynthesis(service: { start(): void; dispose(): void; recordTurn?(agentId: string, exchange: unknown): void }): void { this.synthesis?.dispose(); this.synthesis = service; service.start(); }
   list({ agentId }: { agentId: string }): MemoryRecord[] { return this.storeForAgent(agentId).listMemories(); }
+  importProfile({ agentId, facts, now }: { agentId: string; facts: readonly string[]; now: number }) {
+    const result = this.storeForAgent(agentId).importProfileFacts(facts, now);
+    if (result.added) this.notify();
+    return result;
+  }
+  recallBotFacts(agentId: string, query: string): string {
+    const memories = this.storeForAgent(agentId).listMemories(MEMORY_UI_LIMIT);
+    const candidates = [...selectRelevantMemories(query, memories, 15), ...memories];
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    let length = 0;
+    for (const memory of candidates) {
+      const key = memoryDedupeKey(memory.content);
+      if (seen.has(key)) continue;
+      const line = JSON.stringify({ kind: memory.kind, fact: memory.content });
+      if (length + line.length + 1 > BOT_MEMORY_CONTEXT_CHARS) continue;
+      seen.add(key);
+      length += line.length + 1;
+      lines.push(line);
+    }
+    return lines.join('\n');
+  }
   remove({ agentId, id }: { agentId: string; id: string }): boolean { const removed = this.storeForAgent(agentId).removeMemory(id); if (removed) this.notify(); return removed; }
   clear({ agentId }: { agentId: string }): void { this.storeForAgent(agentId).clearMemories(); this.notify(); }
   setActiveAgent(agentId: string | null): void { if (this.activeAgentId === agentId) return; this.activeAgentId = agentId; this.notify(); }

@@ -28,6 +28,7 @@ export interface PiWorkerPromptInput {
   readonly connectorTools?: boolean;
   readonly skillTools?: boolean;
   readonly skillHints?: string;
+  readonly memoryFacts?: string;
   readonly teachWorkflow?: boolean;
   readonly speechTool?: boolean;
   readonly management?: boolean;
@@ -93,6 +94,7 @@ export class PiWorkerClient {
           ...(input.deliveryGuidance === undefined ? {} : { deliveryGuidance: input.deliveryGuidance }),
           ...(input.connectorTools ? { connectorTools: true } : {}),
           ...(input.skillTools ? { skillTools: true, skillHints: input.skillHints } : {}),
+          ...(input.memoryFacts ? { memoryFacts: input.memoryFacts } : {}),
           ...(input.teachWorkflow ? { teachWorkflow: true } : {}),
           ...(input.speechTool ? { speechTool: true } : {}),
           ...(input.management ? { management: true } : {}),

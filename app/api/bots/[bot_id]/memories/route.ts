@@ -3,10 +3,13 @@ import {
   clearBotAgentMemories,
   deleteBotAgentMemory,
   getBotAgentMemories,
+  importBotProfileMemories,
   isMissingWorkHostAgentError,
   WorkHostError,
 } from '@/lib/work-host-client.server'
 import { createClient } from '@/utils/supabase/server'
+import { readBoundedBody } from '@/lib/read-bounded-body'
+import { BOT_MEMORY_IMPORT_MAX_BYTES, parseSelectedMemoryFacts } from '@/services/work-host/source/shared/bot-memory-import'
 
 export const runtime = 'nodejs'
 
@@ -43,6 +46,33 @@ export async function GET(
     }
     console.error('[openlink-bots] memories read failed', error)
     return errorResponse('BOT_MEMORIES_READ_FAILED', 502, true)
+  }
+}
+
+export async function POST(request: Request, { params }: { params: Promise<{ bot_id: string }> }) {
+  const resolved = await botForRequest((await params).bot_id)
+  if ('error' in resolved) return resolved.error
+  if (resolved.bot.kind !== 'bot') return errorResponse('BOT_NOT_FOUND', 404)
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return errorResponse('INVALID_BODY', 415)
+  }
+  const raw = await readBoundedBody(request, 2 * BOT_MEMORY_IMPORT_MAX_BYTES).catch(() => null)
+  if (!raw) return errorResponse('INVALID_BODY', 413)
+  let facts: string[] | null
+  try {
+    const input: unknown = JSON.parse(raw.toString('utf8'))
+    facts = parseSelectedMemoryFacts(input && typeof input === 'object' && 'facts' in input ? input.facts : null)
+  } catch {
+    return errorResponse('INVALID_BODY', 400)
+  }
+  if (!facts) return errorResponse('BOT_MEMORY_IMPORT_INVALID', 400)
+
+  try {
+    const result = await importBotProfileMemories(resolved.bot.workAgentId, facts)
+    return Response.json(result, { headers: { 'Cache-Control': 'private, no-store' } })
+  } catch (error) {
+    if (isMissingWorkHostAgentError(error)) return errorResponse('BOT_RUNTIME_NOT_READY', 409, true)
+    return errorResponse('BOT_MEMORIES_WRITE_FAILED', 502, true)
   }
 }
 

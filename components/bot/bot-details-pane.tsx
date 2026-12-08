@@ -4,6 +4,7 @@ import { AgentAvatar } from '@zorker/avatar'
 import { DesktopWorkbench } from '@/components/browser/desktop-workbench'
 import { BotConversationOutline } from '@/components/bot/bot-conversation-outline'
 import { BotTaskPanel } from '@/components/bot/bot-task-panel'
+import { BotMemoryImport } from '@/components/bot/bot-memory-import'
 import { BotInstructionPanel, BotRuntimeSkillCatalog } from '@/components/bot/bot-instruction-panel'
 import { PaneResizeHandle, usePaneResize } from '@/components/bot/bot-pane-resize'
 import type { BotInspirationState, BotRoutine, BotSummary } from '@/lib/bot-types'
@@ -698,6 +699,7 @@ export function BotDetailsPane({
                     id="bot-details-memories"
                     title="Memories"
                   >
+                    {bot.kind === 'bot' ? <BotMemoryImport botId={bot.id} onImported={() => { void loadMemories() }} /> : null}
                     {memoriesBusy && memories === null ? (
                       <div className="space-y-2">
                         {[0, 1, 2].map((row) => (

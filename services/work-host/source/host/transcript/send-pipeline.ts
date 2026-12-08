@@ -354,7 +354,7 @@ export class SendPipeline {
         !this.tm.groupChat.isGroupSession(session);
       if (ackOwed)
         this.tm.ackObligations.recordAckObligationSend(session, acceptedAtMs);
-      if (ackOwed && durable && settings.requireQuickBotReply && messageEntryId && cleanPrompt) {
+      if (ackOwed && durable && settings.requireQuickBotReply && !settings.externalChannel && messageEntryId && cleanPrompt) {
         this.tm.ackObligations.armQuickBotReply(session, messageEntryId, cleanPrompt, acceptedAtMs, attachmentPaths.length > 0);
       }
       const ackGuardHandle = this.tm.ackObligations.armSendGuard(
@@ -441,6 +441,7 @@ export class SendPipeline {
         ...(settings.richText == null ? {} : { richText: settings.richText }),
         ...(settings.preparedWorkflowPrompt == null ? {} : { preparedWorkflowPrompt: settings.preparedWorkflowPrompt }),
         ...(settings.teachWorkflow ? { teachWorkflow: true } : {}),
+        ...(!settings.externalChannel && messageEntryId ? { personalMemory: true } : {}),
         ...(settings.composedAtMs == null
           ? {}
           : { composedAtMs: settings.composedAtMs }),

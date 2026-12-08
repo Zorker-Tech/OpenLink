@@ -1556,5 +1556,19 @@
   "还没有快照": "No snapshots yet",
   "正在读取快照…": "Loading snapshots…",
   "超出快照大小或数量限制。": "The snapshot size or count limit was exceeded.",
-  "暂时无法读取或更新快照。": "Could not read or update snapshots."
+  "暂时无法读取或更新快照。": "Could not read or update snapshots.",
+  "导入 Bot 记忆": "Import Bot memories",
+  "选中的条目会保存为长期记忆。": "Selected items will be saved as long-term memories.",
+  "已跳过 {count} 条无效或重复的内容。": "Skipped {count} invalid or duplicate items.",
+  "保存所选记忆": "Save selected memories",
+  "已导入 {added} 条记忆，跳过 {duplicates} 条已有记忆。": "Imported {added} memories and skipped {duplicates} already saved.",
+  "继续导入": "Import more",
+  "查看导出提示词": "View export prompt",
+  "导出提示词": "Export prompt",
+  "粘贴记忆内容": "Paste memories",
+  "选择文本、Markdown 或 JSON 文件": "Choose a text, Markdown, or JSON file",
+  "预览记忆": "Preview memories",
+  "每次最多导入 60 条记忆，来源文本不超过 64 KiB。": "Import up to 60 memories from at most 64 KiB of source text.",
+  "没有可导入的记忆。请使用每行一条的文本或 JSON 列表。": "No memories to import. Use one fact per line or a JSON list.",
+  "暂时无法完成记忆导入，请重试。": "Could not import memories. Try again."
 }

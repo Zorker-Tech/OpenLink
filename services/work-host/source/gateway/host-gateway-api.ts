@@ -16,6 +16,7 @@ import { createBotMeetings } from "../host/bot/bot-meetings.ts";
 import { parseBotWorkflowAction } from '../shared/bot-workflows.ts';
 import { PiWorkerClient } from '../host/bot/pi-worker-client.ts';
 import { parseWorkspaceSkillAction } from '../shared/workspace-skills.ts';
+import { parseSelectedMemoryFacts } from '../shared/bot-memory-import.ts';
 import { searchBotHistory } from "../host/bot/bot-history-search.ts";
 import { BotSubstrateError } from "../host/bot/substrate-client.ts";
 import { findBotAttachment, isBotAttachmentGroup, stageBotAttachmentUploads } from "../host/bot/bot-attachments.ts";
@@ -537,6 +538,15 @@ export function createHostGatewayApi(
 
     getAgentMemories: (args: any) =>
       call(transcript, "getAgentMemories")(args.id),
+    importAgentProfileMemories: (args: { id?: unknown; facts?: unknown }) => {
+      const facts = parseSelectedMemoryFacts(args?.facts);
+      if (!facts || typeof args?.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(args.id)) {
+        throw new BotSubstrateError('Invalid memory import', 400, 'BOT_MEMORY_IMPORT_INVALID', false);
+      }
+      const agent = call(transcript, 'listAgentsSync')().find((item: any) => item.id === args.id);
+      if (!agent || agent.isGroup) throw new BotSubstrateError('Bot does not exist', 404, 'BOT_NOT_FOUND', false);
+      return call(transcript, 'importAgentProfileMemories')(args.id, facts);
+    },
     deleteAgentMemory: (args: any) =>
       call(transcript, "deleteAgentMemory")(args.id, args.memoryId),
     clearAgentMemories: (args: any) =>

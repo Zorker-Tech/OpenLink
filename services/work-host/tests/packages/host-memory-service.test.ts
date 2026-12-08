@@ -24,6 +24,7 @@ import {
   projectDirExists,
   serializeFactLine,
 } from "../../source/host/memory/memory-service.ts";
+import { parseMemoryImport, parseSelectedMemoryFacts } from '../../source/shared/bot-memory-import.ts';
 
 const roots: string[] = [];
 function freshRoot(): string {
@@ -36,6 +37,36 @@ const debounce = { name: "test", wrap: (fn: (...args: unknown[]) => void) => { c
 const store = (root: string) => new FileMemoryStore(join(root, "agent", "memory"), debounce as never);
 
 describe("the file memory store", () => {
+  it('previews structured and plain memory imports without treating text as instructions', () => {
+    assert.deepEqual(parseMemoryImport('# Remembered facts\n\n- Prefers tea\n1. prefERS tea\n2. Works in UTC\n'), {
+      status: 'ok', facts: ['Prefers tea', 'Works in UTC'], skipped: 1,
+    });
+    assert.deepEqual(parseMemoryImport('{"memories":[{"content":" Prefers  tea ","kind":"log"},"Works in UTC",{"title":"unsupported"}]}'), {
+      status: 'ok', facts: ['Prefers tea', 'Works in UTC'], skipped: 1,
+    });
+    assert.deepEqual(parseMemoryImport('{"messages":[{"content":"conversation log"}]}'), { status: 'invalid' });
+    assert.deepEqual(parseMemoryImport(Array.from({ length: 61 }, (_, i) => 'Fact ' + i).join('\n')), { status: 'limit' });
+    assert.equal(parseSelectedMemoryFacts(['a'.repeat(501)]), null);
+    assert.equal(parseSelectedMemoryFacts(['hello\0world']), null);
+  });
+
+  it('imports long-term facts once, preserves old facts and recalls only the selected Bot', () => {
+    const memory = new MemoryService({ agentsRootDir: freshRoot(), debounce: debounce as never });
+    memory.storeForAgent('first').addMemory('Existing note', 1_000, 'log');
+    const now = Date.UTC(2026, 10, 24);
+    const added = memory.importProfile({ agentId: 'first', facts: ['Existing Note', 'Prefers jasmine tea', 'prefers jasmine tea'], now });
+    assert.deepEqual(added, { added: 1, duplicates: 2 });
+    assert.deepEqual(memory.importProfile({ agentId: 'first', facts: ['Prefers jasmine tea'], now }), { added: 0, duplicates: 1 });
+    const facts = memory.list({ agentId: 'first' });
+    assert.deepEqual(facts.map(({ kind, content }) => ({ kind, content })), [
+      { kind: 'profile', content: 'Prefers jasmine tea' }, { kind: 'log', content: 'Existing note' },
+    ]);
+    assert.match(memory.recallBotFacts('first', 'jasmine tea'), /^\{"kind":"profile","fact":"Prefers jasmine tea"\}/);
+    assert.equal(memory.recallBotFacts('other', 'jasmine tea'), '');
+    assert.equal(memory.remove({ agentId: 'first', id: facts[0]!.id }), true);
+    assert.doesNotMatch(memory.recallBotFacts('first', 'jasmine tea'), /jasmine/);
+  });
+
   it("adds facts once and reads them back", () => {
     const root = freshRoot();
     const memory = store(root);

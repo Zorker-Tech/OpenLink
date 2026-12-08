@@ -129,6 +129,8 @@ export const NO_MEMORY = {
   createAgentStore: () => unavailableMemoryStore(),
   agentHasContent: () => false,
   list: async () => [],
+  importProfile: async () => { throw new Error('Memory storage is unavailable'); },
+  recallBotFacts: () => '',
   remove: async () => [],
   clear: async () => [],
   setActiveAgent: (_id: string | null) => {},
@@ -389,8 +391,17 @@ export class TranscriptManager {
   async getAgentMemories(agentId: string) {
     return this.memory.list({ agentId });
   }
+  async importAgentProfileMemories(agentId: string, facts: readonly string[]) {
+    if (!this.sessionStore.agentExists(agentId)) throw new Error(`Agent ${agentId} does not exist`);
+    const result = await this.memory.importProfile({ agentId, facts, now: this.clock.now() });
+    if (result.added) await this.clearMemoryPromptSnapshot(agentId);
+    return result;
+  }
+  recallBotMemoryFacts(agentId: string, query: string): string {
+    try { return this.memory.recallBotFacts?.(agentId, query) ?? ''; } catch { return ''; }
+  }
   async deleteAgentMemory(agentId: string, memoryId: string) {
-    const result = await this.memory.remove({ agentId, memoryId });
+    const result = await this.memory.remove({ agentId, id: memoryId });
     await this.clearMemoryPromptSnapshot(agentId);
     return result;
   }

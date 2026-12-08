@@ -1386,5 +1386,19 @@
   "还没有快照": "Aucun instantané pour le moment",
   "正在读取快照…": "Chargement des instantanés…",
   "超出快照大小或数量限制。": "La taille ou le nombre maximal d’instantanés est dépassé.",
-  "暂时无法读取或更新快照。": "Impossible de lire ou de mettre à jour les instantanés."
+  "暂时无法读取或更新快照。": "Impossible de lire ou de mettre à jour les instantanés.",
+  "导入 Bot 记忆": "Importer les souvenirs du Bot",
+  "选中的条目会保存为长期记忆。": "Les éléments sélectionnés seront enregistrés en mémoire à long terme.",
+  "已跳过 {count} 条无效或重复的内容。": "{count} éléments non valides ou en double ont été ignorés.",
+  "保存所选记忆": "Enregistrer les souvenirs sélectionnés",
+  "已导入 {added} 条记忆，跳过 {duplicates} 条已有记忆。": "{added} souvenirs importés et {duplicates} déjà enregistrés ignorés.",
+  "继续导入": "Importer d’autres souvenirs",
+  "查看导出提示词": "Afficher le prompt d’exportation",
+  "导出提示词": "Prompt d’exportation",
+  "粘贴记忆内容": "Coller les souvenirs",
+  "选择文本、Markdown 或 JSON 文件": "Choisir un fichier texte, Markdown ou JSON",
+  "预览记忆": "Aperçu des souvenirs",
+  "每次最多导入 60 条记忆，来源文本不超过 64 KiB。": "Importez jusqu’à 60 souvenirs à partir de 64 Kio de texte au maximum.",
+  "没有可导入的记忆。请使用每行一条的文本或 JSON 列表。": "Aucun souvenir à importer. Utilisez un fait par ligne ou une liste JSON.",
+  "暂时无法完成记忆导入，请重试。": "Impossible d’importer les souvenirs. Réessayez."
 }

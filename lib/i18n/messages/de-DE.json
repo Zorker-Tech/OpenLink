@@ -1386,5 +1386,19 @@
   "还没有快照": "Noch keine Snapshots",
   "正在读取快照…": "Snapshots werden geladen…",
   "超出快照大小或数量限制。": "Die maximale Größe oder Anzahl der Snapshots wurde überschritten.",
-  "暂时无法读取或更新快照。": "Snapshots konnten nicht gelesen oder aktualisiert werden."
+  "暂时无法读取或更新快照。": "Snapshots konnten nicht gelesen oder aktualisiert werden.",
+  "导入 Bot 记忆": "Bot-Erinnerungen importieren",
+  "选中的条目会保存为长期记忆。": "Ausgewählte Einträge werden als langfristige Erinnerungen gespeichert.",
+  "已跳过 {count} 条无效或重复的内容。": "{count} ungültige oder doppelte Einträge übersprungen.",
+  "保存所选记忆": "Ausgewählte Erinnerungen speichern",
+  "已导入 {added} 条记忆，跳过 {duplicates} 条已有记忆。": "{added} Erinnerungen importiert und {duplicates} vorhandene übersprungen.",
+  "继续导入": "Weitere importieren",
+  "查看导出提示词": "Export-Prompt ansehen",
+  "导出提示词": "Export-Prompt",
+  "粘贴记忆内容": "Erinnerungen einfügen",
+  "选择文本、Markdown 或 JSON 文件": "Text-, Markdown- oder JSON-Datei auswählen",
+  "预览记忆": "Erinnerungen ansehen",
+  "每次最多导入 60 条记忆，来源文本不超过 64 KiB。": "Importiere bis zu 60 Erinnerungen aus maximal 64 KiB Quelltext.",
+  "没有可导入的记忆。请使用每行一条的文本或 JSON 列表。": "Keine Erinnerungen zum Importieren. Nutze einen Fakt pro Zeile oder eine JSON-Liste.",
+  "暂时无法完成记忆导入，请重试。": "Erinnerungen konnten nicht importiert werden. Versuche es erneut."
 }

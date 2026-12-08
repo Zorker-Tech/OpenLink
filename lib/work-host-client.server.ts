@@ -324,6 +324,10 @@ export async function deleteBotAgentMemory(agentId: string, memoryId: string): P
   await request('deleteAgentMemory', { id: agentId, memoryId }, { timeoutMs: 20_000 })
 }
 
+export async function importBotProfileMemories(agentId: string, facts: readonly string[]): Promise<{ added: number; duplicates: number }> {
+  return request('importAgentProfileMemories', { id: agentId, facts }, { timeoutMs: 20_000 })
+}
+
 export async function clearBotAgentMemories(agentId: string): Promise<void> {
   await request('clearAgentMemories', { id: agentId }, { timeoutMs: 20_000 })
 }

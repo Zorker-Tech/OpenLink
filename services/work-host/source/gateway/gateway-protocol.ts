@@ -73,6 +73,7 @@ const COMMAND_NAMES = [
   "openAgent",
   "setWindowFocused",
   "getAgentMemories",
+  "importAgentProfileMemories",
   "deleteAgentMemory",
   "clearAgentMemories",
   "getAgentAutomations",

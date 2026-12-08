@@ -64,6 +64,7 @@ export interface PiBotRunStepOptions {
   readonly manageBot?: (callId: string, parameters: Record<string, unknown>, signal: AbortSignal) => Promise<Record<string, unknown>>;
   readonly connectorTools?: () => boolean;
   readonly skillCatalog?: () => readonly BotRuntimeSkill[];
+  readonly memoryFacts?: (query: string) => string;
   readonly firstReplyContext?: (messageId: string, signal: AbortSignal) => Promise<FirstBotReplyContext>;
   /** Hand a specific focus to a sibling Bot's inspiration subscription. */
   readonly nominateInspiration?: (target: string, task: string) => Promise<{ ok: boolean; reason?: string }>;
@@ -256,6 +257,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
     const groupDelivery = 'Use SendMessage for public text. Keep reasoning and drafts private. Stay silent when you have nothing new to add.'
       + (groupFiles ? ' Use SendFile for files the user asks to share. Use AskUser directly for a question that needs the user’s answer. Keep answers private unless the user asks you to share them.' : '');
     const skills = groupMember ? [] : options.skillCatalog?.() ?? [];
+    const memoryFacts = direct && !teachWorkflow && context.runOptions.personalMemory === true ? options.memoryFacts?.(context.prompt) : undefined;
     const skillHints = skills.slice(0, 12)
       .map(({ id, name, description }) => JSON.stringify({ id, name, description: description.slice(0, 120) }))
       .join('\n').slice(0, 3_000);
@@ -273,6 +275,7 @@ async function runPiBotTurn(options: PiBotRunStepOptions, context: RunStepContex
       ...(speechTool ? { speechTool: true } : {}),
       ...(options.connectorTools?.() ? { connectorTools: true } : {}),
       ...(skills.length ? { skillTools: true, skillHints } : {}),
+      ...(memoryFacts ? { memoryFacts } : {}),
       ...(groupMember ? { deliveryGuidance: `${options.groupSystemPrompt?.slice(0, 2_047 - groupDelivery.length) ?? ''}\n${groupDelivery}` }
         : proactive || context.runOptions.hidden === true ? {} : { deliveryGuidance: deliveryGuidance(first) }),
     };

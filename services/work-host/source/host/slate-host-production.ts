@@ -81,7 +81,11 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
       transcriptApi.enterBotRuntimeForSend = (agentId: string) => runtimeActivity?.enter(agentId)
       transcriptApi.ackObligations?.setFirstBotReplyGenerator((agentId: string, input: Parameters<typeof generateFirstBotReply>[1], signal: AbortSignal) => {
         const binding = botRuntimeStore.read(agentId)
-        const generate = () => binding ? generateFirstBotReply(new PiWorkerClient(binding), input, signal) : Promise.resolve(null)
+        const generate = () => {
+          if (!binding) return Promise.resolve(null)
+          const memoryFacts = transcriptApi.recallBotMemoryFacts(agentId, input.message)
+          return generateFirstBotReply(new PiWorkerClient(binding), { ...input, ...(memoryFacts ? { memoryFacts } : {}) }, signal)
+        }
         return runtimeActivity ? runtimeActivity.use(agentId, generate) : generate()
       })
       const inspirationRuntime = new InspirationRuntime({
@@ -135,6 +139,7 @@ export function createProductionSlateHost(ports: ProductionSlateHostPorts): Slat
               ...(options.groupAttachments ? { groupAttachments: options.groupAttachments as BotGroupAttachmentAccess } : {}),
               connectorTools: () => !groupMember && connectors?.hasMcp(binding.agentId) === true,
               skillCatalog: () => skills.enabledSkills(),
+              memoryFacts: query => (started.api('transcript') as Record<string, any>).recallBotMemoryFacts(binding.agentId, query),
               manageBot: async (id, parameters, signal) => {
                 if (parameters.kind === 'teach-workflow') {
                   if (groupMember) return { status: 'unavailable' }
